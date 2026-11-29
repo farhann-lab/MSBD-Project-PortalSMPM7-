@@ -237,7 +237,8 @@ class AdminGuruController extends Controller
         try {
             DB::connection(RoleDatabase::admin())->statement('CALL sp_nonaktifkan_guru(?)', [$guru->id]);
         } catch (QueryException $e) {
-            return back()->with('error', StoredProcedureError::message($e, 'Guru gagal dinonaktifkan.'));
+            return redirect()->route('admin.master.guru.tinjau-nonaktif', $guru)
+                ->with('error', StoredProcedureError::message($e, 'Guru gagal dinonaktifkan.'));
         }
 
         return redirect()->route('admin.master.guru.index')

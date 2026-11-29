@@ -316,7 +316,8 @@ class AdminSiswaController extends Controller
         try {
             DB::connection(RoleDatabase::admin())->statement('CALL sp_nonaktifkan_siswa(?)', [$siswa->id]);
         } catch (QueryException $e) {
-            return back()->with('error', StoredProcedureError::message($e, 'Siswa gagal dinonaktifkan.'));
+            return redirect()->route('admin.master.siswa.tinjau-nonaktif', $siswa)
+                ->with('error', StoredProcedureError::message($e, 'Siswa gagal dinonaktifkan.'));
         }
 
         return redirect()->route('admin.master.siswa.index')

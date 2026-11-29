@@ -514,9 +514,15 @@ class AdminSiswaController extends Controller
         $user = $siswa->user;
 
         if ($user) {
-            $user->password = Hash::make($passwordBaru);
-            $user->wajib_ganti_password = true;
-            $user->save();
+            $hash = Hash::make($passwordBaru);
+            try {
+                DB::connection(RoleDatabase::admin())->statement('CALL sp_reset_password(?, ?)', [$user->id, $hash]);
+            } catch (\Throwable $e) {
+                // Fallback jika SP gagal
+                $user->password = $hash;
+                $user->wajib_ganti_password = true;
+                $user->save();
+            }
         } else {
             // Jika belum punya akun, buatkan otomatis dengan username = NIS
             $user = User::create([

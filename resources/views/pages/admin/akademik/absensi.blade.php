@@ -7,11 +7,10 @@
     ]"
 >
     <div class="space-y-6">
-<!-- diaz jelek -->
         <!-- Header Action Card -->
         <div class="p-6 rounded-3xl bg-white border border-border-soft shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-                <h2 class="text-xl font-bold text-darkgreen tracking-tight">Monitoring & Pemantauan Presensi Siswa (PAS-1 s.d. PAS-5)</h2>
+                <h2 class="text-xl font-bold text-darkgreen tracking-tight">Monitoring & Pemantauan Presensi Siswa</h2>
                 <p class="text-xs sm:text-sm text-muted-text mt-1">
                     Pantau kepatuhan input absensi guru mata pelajaran, deteksi sesi pertemuan tanpa absensi, dan rekapitulasi kehadiran rombel.
                 </p>

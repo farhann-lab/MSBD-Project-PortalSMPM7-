@@ -224,15 +224,16 @@ class AdminJadwalController extends Controller
 
         try {
             if ($hasPertemuan) {
-                // Jangan hard delete jika sudah ada riwayat absensi/pertemuan
-                $jadwal->update(['aktif' => 0]);
+                // Gunakan Stored Procedure sp_nonaktifkan_jadwal jika ada dependensi pertemuan
+                DB::statement('CALL sp_nonaktifkan_jadwal(?)', [$jadwal->id]);
                 return back()->with('success', 'Jadwal memiliki riwayat pertemuan, sehingga telah dinonaktifkan (diarsipkan).');
             } else {
                 $jadwal->delete();
                 return back()->with('success', 'Jadwal pelajaran berhasil dihapus permanen.');
             }
         } catch (Throwable $e) {
-            return back()->with('error', 'Gagal menghapus jadwal: ' . $e->getMessage());
+            $errorMessage = $this->parseDatabaseError($e->getMessage());
+            return back()->with('error', 'Gagal memproses jadwal: ' . $errorMessage);
         }
     }
 

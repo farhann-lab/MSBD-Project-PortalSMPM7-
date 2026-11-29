@@ -72,7 +72,7 @@
                     'label' => 'Data Siswa & Impor',
                     'icon' => 'user-group',
                     'route' => route('admin.master.siswa.index'),
-                    'badge' => '356 Siswa',
+                    'badge' => '',
                 ],
                 [
                     'id' => 'master-kelas',

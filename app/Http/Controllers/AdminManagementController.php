@@ -111,9 +111,15 @@ class AdminManagementController extends Controller
             'password_baru.min'      => 'Password baru minimal 8 karakter.',
         ]);
 
-        $admin->password = Hash::make($validated['password_baru']);
-        $admin->wajib_ganti_password = true;
-        $admin->setConnection(RoleDatabase::admin())->save();
+        $hash = Hash::make($validated['password_baru']);
+        try {
+            DB::connection(RoleDatabase::admin())->statement('CALL sp_reset_password(?, ?)', [$admin->id, $hash]);
+        } catch (\Throwable $e) {
+            // Fallback jika SP gagal
+            $admin->password = $hash;
+            $admin->wajib_ganti_password = true;
+            $admin->setConnection(RoleDatabase::admin())->save();
+        }
 
         return redirect()->route('admin.manajemen-admin.index')
             ->with('success', "Password akun '{$admin->username}' berhasil direset. User wajib mengganti password saat login.");

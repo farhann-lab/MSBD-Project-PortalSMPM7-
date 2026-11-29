@@ -314,9 +314,15 @@ class AdminGuruController extends Controller
         $user = $guru->user;
 
         if ($user) {
-            $user->password = Hash::make($validated['password_baru']);
-            $user->wajib_ganti_password = true;
-            $user->setConnection(RoleDatabase::admin())->save();
+            $hash = Hash::make($validated['password_baru']);
+            try {
+                DB::connection(RoleDatabase::admin())->statement('CALL sp_reset_password(?, ?)', [$user->id, $hash]);
+            } catch (\Throwable $e) {
+                // Fallback jika SP gagal
+                $user->password = $hash;
+                $user->wajib_ganti_password = true;
+                $user->setConnection(RoleDatabase::admin())->save();
+            }
         } else {
             // Jika guru belum punya akun, buatkan akun baru otomatis
             $cleanName = Str::slug(explode(' ', trim($guru->nama))[0] ?? 'guru', '');

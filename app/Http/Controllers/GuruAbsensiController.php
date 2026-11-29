@@ -8,10 +8,13 @@ use App\Models\Jadwal;
 use App\Models\Pertemuan;
 use App\Models\Siswa;
 use App\Models\Tahun;
+use App\Support\StoredProcedureError;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class GuruAbsensiController extends Controller
@@ -179,28 +182,37 @@ class GuruAbsensiController extends Controller
 
         $absensiData = $validated['absensi'];
         $actorUserId = $user->id;
+        foreach (array_keys($absensiData) as $idSiswa) {
+            if (! is_int($idSiswa) || $idSiswa < 1 || $idSiswa > 2147483647) {
+                throw ValidationException::withMessages(['absensi' => 'Daftar presensi mengandung ID siswa yang tidak valid.']);
+            }
+        }
 
+        $jumlahTersimpan = 0;
+        // SP menjalankan transaksi per siswa. Pengiriman ulang memperbarui presensi yang sudah tersimpan.
         try {
             foreach ($absensiData as $idSiswa => $item) {
-                $status = $item['status'];
-                $keterangan = !empty($item['keterangan']) ? trim($item['keterangan']) : null;
-
-                // Eksekusi Stored Procedure sp_simpan_absensi_siswa
                 DB::statement('CALL sp_simpan_absensi_siswa(?, ?, ?, ?, ?)', [
                     $pertemuan->id,
                     $idSiswa,
                     $actorUserId,
-                    $status,
-                    $keterangan,
+                    $item['status'],
+                    $item['keterangan'] ?? null,
                 ]);
+                $jumlahTersimpan++;
+            }
+        } catch (QueryException $e) {
+            $pesan = StoredProcedureError::message($e, 'Presensi siswa gagal disimpan.', reportBindings: false);
+            if ($jumlahTersimpan > 0) {
+                $pesan = "{$jumlahTersimpan} presensi sudah tersimpan sebelum terjadi kendala. {$pesan}";
             }
 
-            return redirect()->route('guru.absensi', [
-                'jadwal_id' => $pertemuan->jadwal_id,
-                'pertemuan_id' => $pertemuan->id,
-            ])->with('success', 'Presensi siswa pertemuan ke-' . $pertemuan->sesi_ke . ' berhasil disimpan.');
-        } catch (Throwable $e) {
-            return back()->withInput()->with('error', 'Gagal menyimpan presensi: ' . $e->getMessage());
+            return back()->withInput()->with('error', $pesan);
         }
+
+        return redirect()->route('guru.absensi', [
+            'jadwal_id' => $pertemuan->jadwal_id,
+            'pertemuan_id' => $pertemuan->id,
+        ])->with('success', 'Presensi siswa pertemuan ke-' . $pertemuan->sesi_ke . ' berhasil disimpan.');
     }
 }

@@ -1,355 +1,68 @@
-diff --git a/app/Http/Controllers/Admin/AdminSiswaController.php b/app/Http/Controllers/Admin/AdminSiswaController.php
-index b73c025..df8654d 100644
---- a/app/Http/Controllers/Admin/AdminSiswaController.php
-+++ b/app/Http/Controllers/Admin/AdminSiswaController.php
-@@ -6,6 +6,7 @@
+diff --git a/app/Http/Controllers/GuruAbsensiController.php b/app/Http/Controllers/GuruAbsensiController.php
+index 4f4377b..bb8e7e3 100644
+--- a/app/Http/Controllers/GuruAbsensiController.php
++++ b/app/Http/Controllers/GuruAbsensiController.php
+@@ -8,10 +8,13 @@
+ use App\Models\Pertemuan;
  use App\Models\Siswa;
- use App\Models\Kelas;
- use App\Models\KelasSiswa;
-+use App\Models\Tahun;
- use App\Models\User;
- use App\Support\RoleDatabase;
- use App\Support\StoredProcedureError;
-@@ -326,93 +327,130 @@ public function destroy(Siswa $siswa): RedirectResponse
+ use App\Models\Tahun;
++use App\Support\StoredProcedureError;
+ use Carbon\Carbon;
++use Illuminate\Database\QueryException;
+ use Illuminate\Http\Request;
+ use Illuminate\Support\Facades\Auth;
+ use Illuminate\Support\Facades\DB;
++use Illuminate\Validation\ValidationException;
+ use Throwable;
  
-     /**
-      * [MASTER-AKN-001] Pembuatan Akun Siswa Massal.
--     * Membuat akun user di siakad_users dengan username = NIS, password acak sementara,
--     * dan wajib_ganti_password = 1. Password sementara hanya dikembalikan sekali di response/session.
--     * Siswa yang sudah memiliki akun dilewati (idempotent) dan diberikan keterangan status yang jelas.
-+     * Membuat akun berdasarkan penempatan tahun ajaran aktif dengan batch maksimum 500 siswa.
-+     * Password sementara hanya ditampilkan untuk akun yang berhasil dibuat.
-      */
-     public function generateAkunMassal(Request $request)
-     {
--        // Ambil seluruh data siswa aktif beserta relasi akun user
--        $allSiswaInScope = Siswa::with('user')->where('stat_data', 'A')->get();
-+        $db = DB::connection(RoleDatabase::admin());
-+        $json = $request->expectsJson() || $request->ajax();
-+        $kredensialList = [];
-+        $dilewatiList = [];
-+        $pesanGagal = null;
-+        $statusGagal = 422;
+ class GuruAbsensiController extends Controller
+@@ -179,28 +182,37 @@ public function simpanAbsensi(Request $request, $pertemuanId)
  
--        if ($allSiswaInScope->isEmpty()) {
--            $pesan = 'Tidak ada siswa aktif yang terdaftar di sistem.';
--            if ($request->expectsJson() || $request->ajax()) {
--                return response()->json([
--                    'success' => false,
--                    'message' => $pesan,
--                    'data'    => [],
--                ], 422);
-+        try {
-+            $periodeAktif = Tahun::aktif()->whereRaw("tahun REGEXP '^[0-9]{4}[12]$'")->limit(2)->pluck('tahun');
-+            $ta = $periodeAktif->count() === 1 ? (int) substr($periodeAktif->first(), 0, 4) : null;
-+
-+            $siswaAktif = Siswa::query()
-+                ->leftJoin('v_siswa_tanpa_akun as calon', 'calon.id', '=', 'm_siswa.id')
-+                ->where('m_siswa.stat_data', 'A')
-+                ->select('m_siswa.id', 'm_siswa.nis', 'm_siswa.nama', 'm_siswa.diterima_kelas', 'calon.id as id_calon')
-+                ->selectRaw('EXISTS (SELECT 1 FROM siakad_users WHERE username = m_siswa.nis) AS username_terpakai')
-+                ->with('user:id_siswa,username')
-+                ->withExists(['penempatanKelas as ditempatkan' => fn ($query) => $query->where('ta', $ta)])
-+                ->orderBy('m_siswa.id')
-+                ->get();
-+
-+            if ($siswaAktif->isEmpty() || $ta === null) {
-+                $pesan = $siswaAktif->isEmpty()
-+                    ? 'Tidak ada siswa aktif yang terdaftar di sistem.'
-+                    : 'Harus ada tepat satu periode aktif.';
-+
-+                return $json ? response()->json(['success' => false, 'message' => $pesan, 'data' => []], 422)
-+                    : back()->with('error', $pesan);
-             }
- 
--            return back()->with('error', $pesan);
--        }
--
--        // Ambil seluruh username yang sudah terdaftar di siakad_users untuk pencegahan tabrakan
--        $existingUsernames = User::pluck('username')->flip()->toArray();
--
--        $kredensialList = [];
--        $dilewatiList   = [];
--
--        DB::transaction(function () use ($allSiswaInScope, &$existingUsernames, &$kredensialList, &$dilewatiList) {
--            foreach ($allSiswaInScope as $siswa) {
--                // 1. Pengecekan apakah siswa sudah memiliki akun terkait (via relasi user)
--                if ($siswa->user) {
--                    $dilewatiList[] = [
--                        'id_siswa'   => $siswa->id,
--                        'nis'        => $siswa->nis,
--                        'nama'       => $siswa->nama,
--                        'kelas'      => $siswa->diterima_kelas ?: '-',
--                        'keterangan' => 'Akun sudah ada (Username: ' . $siswa->user->username . ')',
--                    ];
-+            $calonAkun = [];
-+            foreach ($siswaAktif as $siswa) {
-+                $data = [
-+                    'id_siswa' => $siswa->id,
-+                    'nis' => $siswa->nis,
-+                    'nama' => $siswa->nama,
-+                    'kelas' => $siswa->diterima_kelas ?: '-',
-+                ];
-+                $alasan = match (true) {
-+                    $siswa->user !== null => 'Akun sudah ada (Username: ' . $siswa->user->username . ')',
-+                    $siswa->id_calon === null, trim($siswa->nis) === '' => 'NIS belum valid.',
-+                    (bool) $siswa->username_terpakai => 'NIS sudah terdaftar sebagai username.',
-+                    ! $siswa->ditempatkan => 'Siswa belum ditempatkan pada tahun ajaran aktif.',
-+                    default => null,
-+                };
-+
-+                if ($alasan !== null) {
-+                    $dilewatiList[] = $data + ['keterangan' => $alasan];
-                     continue;
-                 }
- 
--                // 2. Pengecekan apakah username (NIS) sudah digunakan di siakad_users oleh akun lain
--                if (isset($existingUsernames[$siswa->nis])) {
--                    $dilewatiList[] = [
--                        'id_siswa'   => $siswa->id,
--                        'nis'        => $siswa->nis,
--                        'nama'       => $siswa->nama,
--                        'kelas'      => $siswa->diterima_kelas ?: '-',
--                        'keterangan' => 'Akun sudah ada (NIS sudah terdaftar sebagai username)',
-+                $calonAkun[] = $data;
+         $absensiData = $validated['absensi'];
+         $actorUserId = $user->id;
++        foreach (array_keys($absensiData) as $idSiswa) {
++            if (! is_int($idSiswa) || $idSiswa < 1 || $idSiswa > 2147483647) {
++                throw ValidationException::withMessages(['absensi' => 'Daftar presensi mengandung ID siswa yang tidak valid.']);
 +            }
-+
-+            foreach (array_chunk($calonAkun, 500) as $batch) {
-+                $payload = [];
-+                $passwordSementara = [];
-+                foreach ($batch as $data) {
-+                    $idSiswa = $data['id_siswa'];
-+                    $passwordSementara[$idSiswa] = Str::random(16);
-+                    $payload[$idSiswa] = [
-+                        'id_siswa' => $idSiswa,
-+                        'username' => $data['nis'],
-+                        'hash' => Hash::driver('bcrypt')->make($passwordSementara[$idSiswa]),
-                     ];
--                    continue;
-                 }
- 
--                // 3. Generate password sementara acak 8 karakter (kombinasi huruf & angka)
--                $tempPassword = 'Smp7' . Str::upper(Str::random(4));
-+                $db->statement('CALL sp_akun_siswa_massal(?)', [json_encode(array_values($payload), JSON_THROW_ON_ERROR)]);
- 
--                User::create([
--                    'username'             => $siswa->nis,
--                    'password'             => Hash::make($tempPassword),
--                    'role'                 => 'siswa',
--                    'id_siswa'             => $siswa->id,
--                    'is_active'            => true,
--                    'wajib_ganti_password' => true,
--                    'is_admin_utama'       => false,
--                ]);
-+                // SP dapat melewati calon. Cocokkan hash supaya kredensial hanya dikembalikan untuk akun dari CALL ini.
-+                $hashTersimpan = $db->table('siakad_users')->useWritePdo()
-+                    ->where('role', 'siswa')
-+                    ->whereIn('id_siswa', array_keys($payload))
-+                    ->pluck('password', 'id_siswa');
- 
--                // Tandai username sebagai terdaftar di memory
--                $existingUsernames[$siswa->nis] = true;
-+                foreach ($batch as $data) {
-+                    $idSiswa = $data['id_siswa'];
-+                    if (($hashTersimpan[$idSiswa] ?? null) !== $payload[$idSiswa]['hash']) {
-+                        $dilewatiList[] = $data + ['keterangan' => 'Akun sudah dibuat atau data tidak memenuhi syarat.'];
-+                        continue;
-+                    }
- 
--                $kredensialList[] = [
--                    'id_siswa'           => $siswa->id,
--                    'nis'                => $siswa->nis,
--                    'nama'               => $siswa->nama,
--                    'kelas'              => $siswa->diterima_kelas ?: '-',
--                    'password_sementara' => $tempPassword,
--                    'keterangan'         => 'Akun baru berhasil dibuat',
--                ];
-+                    $kredensialList[] = $data + [
-+                        'password_sementara' => $passwordSementara[$idSiswa],
-+                        'keterangan' => 'Akun baru berhasil dibuat',
-+                    ];
-+                }
-             }
--        });
-+        } catch (QueryException $e) {
-+            $pesanGagal = StoredProcedureError::message($e, 'Pembuatan akun siswa massal gagal.', reportBindings: false);
-+            $statusGagal = ($e->errorInfo[0] ?? null) === '45000' ? 422 : 500;
 +        }
  
-         $totalDibuat   = count($kredensialList);
-         $totalDilewati = count($dilewatiList);
- 
-+        if ($pesanGagal !== null) {
-+            if ($totalDibuat > 0) {
-+                $pesanGagal = "{$totalDibuat} akun sudah dibuat sebelum terjadi kendala. {$pesanGagal}";
-+            }
-+            if ($json) {
-+                return response()->json([
-+                    'success' => false,
-+                    'message' => $pesanGagal,
-+                    'total' => $totalDibuat,
-+                    'total_dilewati' => $totalDilewati,
-+                    'data' => $kredensialList,
-+                    'dilewati' => $dilewatiList,
-+                ], $statusGagal);
-+            }
-+
-+            return back()->with('error', $pesanGagal)
-+                ->with('batch_credentials', $kredensialList)
-+                ->with('batch_skipped', $dilewatiList);
-+        }
-+
-         if ($totalDibuat === 0) {
--            $pesan = "Semua siswa aktif ({$totalDilewati} siswa) sudah memiliki akun login aktif. Tidak ada akun baru yang digenerate.";
--            if ($request->expectsJson() || $request->ajax()) {
-+            $pesan = "Tidak ada akun baru. {$totalDilewati} siswa sudah memiliki akun atau belum memenuhi syarat.";
-+            if ($json) {
-                 return response()->json([
-                     'success'        => true,
-                     'message'        => $pesan,
-@@ -423,15 +461,15 @@ public function generateAkunMassal(Request $request)
++        $jumlahTersimpan = 0;
++        // SP menjalankan transaksi per siswa. Pengiriman ulang memperbarui presensi yang sudah tersimpan.
+         try {
+             foreach ($absensiData as $idSiswa => $item) {
+-                $status = $item['status'];
+-                $keterangan = !empty($item['keterangan']) ? trim($item['keterangan']) : null;
+-
+-                // Eksekusi Stored Procedure sp_simpan_absensi_siswa
+                 DB::statement('CALL sp_simpan_absensi_siswa(?, ?, ?, ?, ?)', [
+                     $pertemuan->id,
+                     $idSiswa,
+                     $actorUserId,
+-                    $status,
+-                    $keterangan,
++                    $item['status'],
++                    $item['keterangan'] ?? null,
                  ]);
++                $jumlahTersimpan++;
++            }
++        } catch (QueryException $e) {
++            $pesan = StoredProcedureError::message($e, 'Presensi siswa gagal disimpan.', reportBindings: false);
++            if ($jumlahTersimpan > 0) {
++                $pesan = "{$jumlahTersimpan} presensi sudah tersimpan sebelum terjadi kendala. {$pesan}";
              }
  
--            return back()->with('info', $pesan);
-+            return back()->with('info', $pesan)->with('batch_skipped', $dilewatiList);
+-            return redirect()->route('guru.absensi', [
+-                'jadwal_id' => $pertemuan->jadwal_id,
+-                'pertemuan_id' => $pertemuan->id,
+-            ])->with('success', 'Presensi siswa pertemuan ke-' . $pertemuan->sesi_ke . ' berhasil disimpan.');
+-        } catch (Throwable $e) {
+-            return back()->withInput()->with('error', 'Gagal menyimpan presensi: ' . $e->getMessage());
++            return back()->withInput()->with('error', $pesan);
          }
- 
-         $infoPesan = "Berhasil membuat {$totalDibuat} akun siswa baru.";
-         if ($totalDilewati > 0) {
--            $infoPesan .= " ({$totalDilewati} siswa dilewati karena akun sudah ada).";
-+            $infoPesan .= " ({$totalDilewati} siswa dilewati).";
-         }
- 
--        if ($request->expectsJson() || $request->ajax()) {
-+        if ($json) {
-             return response()->json([
-                 'success'        => true,
-                 'message'        => $infoPesan,
-diff --git a/app/Support/StoredProcedureError.php b/app/Support/StoredProcedureError.php
-index c6a1e8a..e028f54 100644
---- a/app/Support/StoredProcedureError.php
-+++ b/app/Support/StoredProcedureError.php
-@@ -3,16 +3,24 @@
- namespace App\Support;
- 
- use Illuminate\Database\QueryException;
-+use Illuminate\Support\Facades\Log;
- 
- final class StoredProcedureError
- {
--    public static function message(QueryException $exception, string $fallback): string
-+    public static function message(QueryException $exception, string $fallback, bool $reportBindings = true): string
-     {
-         if (($exception->errorInfo[0] ?? null) === '45000' && ! empty($exception->errorInfo[2])) {
-             return $exception->errorInfo[2];
-         }
- 
--        report($exception);
-+        if ($reportBindings) {
-+            report($exception);
-+        } else {
-+            Log::error($fallback, [
-+                'sqlstate' => $exception->errorInfo[0] ?? null,
-+                'kode_driver' => $exception->errorInfo[1] ?? null,
-+            ]);
-+        }
- 
-         return $fallback;
++
++        return redirect()->route('guru.absensi', [
++            'jadwal_id' => $pertemuan->jadwal_id,
++            'pertemuan_id' => $pertemuan->id,
++        ])->with('success', 'Presensi siswa pertemuan ke-' . $pertemuan->sesi_ke . ' berhasil disimpan.');
      }
-diff --git a/resources/views/pages/admin/master/siswa/index.blade.php b/resources/views/pages/admin/master/siswa/index.blade.php
-index c40a790..1dcdf6a 100644
---- a/resources/views/pages/admin/master/siswa/index.blade.php
-+++ b/resources/views/pages/admin/master/siswa/index.blade.php
-@@ -410,7 +410,7 @@ class="p-1.5 rounded-lg text-muted-text hover:text-rose-600 hover:bg-rose-50 tra
-                 </div>
-                 <div>
-                     <h3 class="text-base font-bold text-darkgreen">Generate Akun Siswa Massal</h3>
--                    <p class="text-xs text-muted-text mt-0.5">Buat akun login siswa secara otomatis untuk seluruh siswa aktif yang belum memiliki akun.</p>
-+                    <p class="text-xs text-muted-text mt-0.5">Buat akun login untuk siswa aktif yang sudah ditempatkan pada tahun ajaran aktif dan belum memiliki akun.</p>
-                 </div>
-             </div>
- 
-diff --git a/tests/Feature/AdminAkunSiswaTest.php b/tests/Feature/AdminAkunSiswaTest.php
-index c544a4b..a376ce5 100644
---- a/tests/Feature/AdminAkunSiswaTest.php
-+++ b/tests/Feature/AdminAkunSiswaTest.php
-@@ -2,7 +2,10 @@
- 
- namespace Tests\Feature;
- 
-+use App\Models\Kelas;
-+use App\Models\KelasSiswa;
- use App\Models\Siswa;
-+use App\Models\Tahun;
- use App\Models\User;
- use Illuminate\Support\Facades\Hash;
- use Tests\TestCase;
-@@ -32,12 +35,23 @@ protected function tearDown(): void
-     {
-         // Bersihkan data dummy khusus pengujian
-         User::where('username', 'like', '9999%')->delete();
-+        KelasSiswa::whereIn('id_siswa', Siswa::where('nis', 'like', '9999%')->select('id'))->delete();
-         Siswa::where('nis', 'like', '9999%')->delete();
-         User::where('username', 'test_admin_akun_siswa')->delete();
- 
-         parent::tearDown();
-     }
- 
-+    private function tempatkanSiswaAktif(Siswa ...$daftarSiswa): void
-+    {
-+        $kelas = Kelas::firstOrFail();
-+        $ta = Tahun::getTaAktif();
-+
-+        foreach ($daftarSiswa as $siswa) {
-+            $siswa->penempatanKelas()->create(['id_kelas' => $kelas->id, 'ta' => $ta]);
-+        }
-+    }
-+
-     /**
-      * Test admin dapat melihat jumlah statistik siswa belum berakun di halaman master siswa.
-      */
-@@ -70,6 +84,13 @@ public function test_generate_akun_massal_creates_valid_student_accounts(): void
-             'stat_data'      => 'A',
-             'diterima_kelas' => 'VII-1',
-         ]);
-+        $this->tempatkanSiswaAktif($siswa1, $siswa2);
-+
-+        $siswaTanpaRombel = Siswa::create([
-+            'nis' => '99998',
-+            'nama' => 'Siswa Test Tanpa Rombel',
-+            'stat_data' => 'A',
-+        ]);
- 
-         $response = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));
- 
-@@ -77,6 +98,13 @@ public function test_generate_akun_massal_creates_valid_student_accounts(): void
-         $response->assertJson([
-             'success' => true,
-         ]);
-+        $siswaDilewati = collect($response->json('dilewati'))->firstWhere('id_siswa', $siswaTanpaRombel->id);
-+        $this->assertSame('Siswa belum ditempatkan pada tahun ajaran aktif.', $siswaDilewati['keterangan'] ?? null);
-+        $this->assertDatabaseMissing('siakad_users', ['id_siswa' => $siswaTanpaRombel->id]);
-+
-+        $dataSiswa1 = collect($response->json('data'))->firstWhere('id_siswa', $siswa1->id);
-+        $this->assertNotNull($dataSiswa1);
-+        $this->assertTrue(Hash::check($dataSiswa1['password_sementara'], User::where('id_siswa', $siswa1->id)->value('password')));
- 
-         // Verifikasi akun siswa 1
-         $this->assertDatabaseHas('siakad_users', [
-@@ -109,6 +137,7 @@ public function test_generate_akun_massal_is_idempotent(): void
-             'stat_data'      => 'A',
-             'diterima_kelas' => 'VII-2',
-         ]);
-+        $this->tempatkanSiswaAktif($siswa1);
- 
-         // Jalankan batch pertama
-         $responseFirst = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));
-@@ -124,6 +153,7 @@ public function test_generate_akun_massal_is_idempotent(): void
-             'stat_data'      => 'A',
-             'diterima_kelas' => 'VII-2',
-         ]);
-+        $this->tempatkanSiswaAktif($siswa2);
- 
-         // Jalankan batch kedua: siswa1 harus dilewati dengan keterangan, siswa2 berhasil dibuat
-         $responseSecond = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));
+ }

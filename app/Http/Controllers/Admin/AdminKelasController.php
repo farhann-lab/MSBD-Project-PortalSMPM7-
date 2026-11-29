@@ -188,32 +188,21 @@ class AdminKelasController extends Controller
         $validated = $request->validate([
             'id_kelas' => ['required', 'exists:m_kelas,id'],
             'ta' => ['required', 'digits:4'],
-            'siswa_ids' => ['required', 'array', 'min:1'],
-            'siswa_ids.*' => ['exists:m_siswa,id'],
+            'siswa_ids' => ['required', 'array', 'min:1', 'max:500'],
+            'siswa_ids.*' => ['required', 'integer', 'min:1', 'max:2147483647'],
         ]);
 
         $idKelas = $validated['id_kelas'];
         $ta = $validated['ta'];
-        $siswaIds = array_unique($validated['siswa_ids']);
+        $siswaIds = array_values(array_map('intval', $validated['siswa_ids']));
 
-        $count = 0;
-        DB::transaction(function () use ($idKelas, $ta, $siswaIds, &$count) {
-            foreach ($siswaIds as $idSiswa) {
-                // PNS-5: Cegah duplikasi di TA yang sama
-                $exists = KelasSiswa::where('id_siswa', $idSiswa)
-                    ->where('ta', $ta)
-                    ->exists();
+        try {
+            DB::statement('CALL sp_tempatkan_siswa(?, ?, ?)', [$ta, $idKelas, json_encode($siswaIds, JSON_THROW_ON_ERROR)]);
+        } catch (QueryException $e) {
+            return back()->with('error', StoredProcedureError::message($e, 'Penempatan siswa gagal disimpan.'));
+        }
 
-                if (!$exists) {
-                    KelasSiswa::create([
-                        'id_kelas' => $idKelas,
-                        'id_siswa' => $idSiswa,
-                        'ta' => $ta,
-                    ]);
-                    $count++;
-                }
-            }
-        });
+        $count = count($siswaIds);
 
         return redirect()->route('admin.master.kelas.index', [
             'tab' => 'penempatan',
@@ -240,9 +229,15 @@ class AdminKelasController extends Controller
             return back()->with('error', 'Siswa sudah berada di kelas tersebut.');
         }
 
-        $penempatan->update([
-            'id_kelas' => $kelasTujuan->id,
-        ]);
+        $idSiswa = $penempatan->id_siswa;
+        $ta = $penempatan->ta;
+        $idKelasBaru = $kelasTujuan->id;
+
+        try {
+            DB::statement('CALL sp_pindah_kelas(?, ?, ?)', [$idSiswa, $ta, $idKelasBaru]);
+        } catch (QueryException $e) {
+            return back()->with('error', StoredProcedureError::message($e, 'Siswa gagal dipindahkan ke rombel tujuan.'));
+        }
 
         return redirect()->route('admin.master.kelas.index', [
             'tab' => 'penempatan',

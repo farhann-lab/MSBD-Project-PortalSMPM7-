@@ -1,50 +1,67 @@
-diff --git a/tests/Feature/AdminGuruTest.php b/tests/Feature/AdminGuruTest.php
-index d1eb0ea..6fccfee 100644
---- a/tests/Feature/AdminGuruTest.php
-+++ b/tests/Feature/AdminGuruTest.php
-@@ -258,9 +258,13 @@ public function test_admin_can_review_guru_deactivation_and_see_database_guard()
-             ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Akun login'] === 1)
-             ->assertSee($guru->nama);
+diff --git a/app/Http/Controllers/Admin/AdminKelasController.php b/app/Http/Controllers/Admin/AdminKelasController.php
+index bfca7df..96f8b50 100644
+--- a/app/Http/Controllers/Admin/AdminKelasController.php
++++ b/app/Http/Controllers/Admin/AdminKelasController.php
+@@ -188,32 +188,21 @@ public function storePenempatan(Request $request)
+         $validated = $request->validate([
+             'id_kelas' => ['required', 'exists:m_kelas,id'],
+             'ta' => ['required', 'digits:4'],
+-            'siswa_ids' => ['required', 'array', 'min:1'],
+-            'siswa_ids.*' => ['exists:m_siswa,id'],
++            'siswa_ids' => ['required', 'array', 'min:1', 'max:500'],
++            'siswa_ids.*' => ['required', 'integer', 'min:1', 'max:2147483647'],
+         ]);
  
--        $this->from($preview)->delete(route('admin.master.guru.destroy', $guru))
-+        $pesanPenolakan = 'DIBLOKIR TBD-38: arti status nonaktif guru RKM belum dikonfirmasi';
+         $idKelas = $validated['id_kelas'];
+         $ta = $validated['ta'];
+-        $siswaIds = array_unique($validated['siswa_ids']);
+-
+-        $count = 0;
+-        DB::transaction(function () use ($idKelas, $ta, $siswaIds, &$count) {
+-            foreach ($siswaIds as $idSiswa) {
+-                // PNS-5: Cegah duplikasi di TA yang sama
+-                $exists = KelasSiswa::where('id_siswa', $idSiswa)
+-                    ->where('ta', $ta)
+-                    ->exists();
+-
+-                if (!$exists) {
+-                    KelasSiswa::create([
+-                        'id_kelas' => $idKelas,
+-                        'id_siswa' => $idSiswa,
+-                        'ta' => $ta,
+-                    ]);
+-                    $count++;
+-                }
+-            }
+-        });
++        $siswaIds = array_values(array_map('intval', $validated['siswa_ids']));
 +
-+        $this->from(route('admin.master.guru.index'))->delete(route('admin.master.guru.destroy', $guru))
-             ->assertRedirect($preview)
--            ->assertSessionHas('error', 'DIBLOKIR TBD-38: arti status nonaktif guru RKM belum dikonfirmasi');
-+            ->assertSessionHas('error', $pesanPenolakan);
++        try {
++            DB::statement('CALL sp_tempatkan_siswa(?, ?, ?)', [$ta, $idKelas, json_encode($siswaIds, JSON_THROW_ON_ERROR)]);
++        } catch (QueryException $e) {
++            return back()->with('error', StoredProcedureError::message($e, 'Penempatan siswa gagal disimpan.'));
++        }
 +
-+        $this->get($preview)->assertOk()->assertSee($pesanPenolakan);
++        $count = count($siswaIds);
  
-         $this->assertSame('A', $guru->refresh()->stat_data);
-         $this->assertTrue((bool) $user->refresh()->is_active);
-diff --git a/tests/Feature/AdminSiswaCrudTest.php b/tests/Feature/AdminSiswaCrudTest.php
-index 69fa3fa..d84b4be 100644
---- a/tests/Feature/AdminSiswaCrudTest.php
-+++ b/tests/Feature/AdminSiswaCrudTest.php
-@@ -186,6 +186,9 @@ public function test_admin_can_soft_delete_siswa_by_setting_stat_data_k(): void
-             ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Akun login'] === 1)
-             ->assertSee($siswa->nama);
+         return redirect()->route('admin.master.kelas.index', [
+             'tab' => 'penempatan',
+@@ -240,9 +229,15 @@ public function pindahRombel(Request $request)
+             return back()->with('error', 'Siswa sudah berada di kelas tersebut.');
+         }
  
-+        $this->assertSame('A', $siswa->refresh()->stat_data);
-+        $this->assertTrue((bool) $user->refresh()->is_active);
+-        $penempatan->update([
+-            'id_kelas' => $kelasTujuan->id,
+-        ]);
++        $idSiswa = $penempatan->id_siswa;
++        $ta = $penempatan->ta;
++        $idKelasBaru = $kelasTujuan->id;
 +
-         $response = $this->from($preview)->delete(route('admin.master.siswa.destroy', $siswa));
++        try {
++            DB::statement('CALL sp_pindah_kelas(?, ?, ?)', [$idSiswa, $ta, $idKelasBaru]);
++        } catch (QueryException $e) {
++            return back()->with('error', StoredProcedureError::message($e, 'Siswa gagal dipindahkan ke rombel tujuan.'));
++        }
  
-         $response->assertRedirect(route('admin.master.siswa.index'));
-@@ -217,9 +220,13 @@ public function test_deactivation_preserves_a_student_placed_in_the_active_year(
-                 ->assertOk()
-                 ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Penempatan kelas'] === 1);
- 
--            $this->from($preview)->delete(route('admin.master.siswa.destroy', $siswa))
-+            $pesanPenolakan = 'Siswa masih ditempatkan pada TA aktif; periksa proses keluar';
-+
-+            $this->from(route('admin.master.siswa.index'))->delete(route('admin.master.siswa.destroy', $siswa))
-                 ->assertRedirect($preview)
--                ->assertSessionHas('error', 'Siswa masih ditempatkan pada TA aktif; periksa proses keluar');
-+                ->assertSessionHas('error', $pesanPenolakan);
-+
-+            $this->get($preview)->assertOk()->assertSee($pesanPenolakan);
- 
-             $this->assertSame('A', $siswa->refresh()->stat_data);
-         } finally {
+         return redirect()->route('admin.master.kelas.index', [
+             'tab' => 'penempatan',

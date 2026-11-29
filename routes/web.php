@@ -498,7 +498,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/kenaikan', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'index'])->name('kenaikan');
             Route::post('/kenaikan/pratinjau', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'pratinjau'])->name('kenaikan.pratinjau');
             Route::post('/kenaikan/commit', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'commit'])->name('kenaikan.commit');
-            Route::post('/kenaikan/eksekusi', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'eksekusi'])->name('kenaikan.eksekusi');
+            Route::post('/kenaikan/eksekusi', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'commit'])->name('kenaikan.eksekusi');
 
             Route::get('/absensi', [\App\Http\Controllers\Admin\AdminPemantauanAbsensiController::class, 'index'])->name('absensi');
         });

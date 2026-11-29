@@ -124,39 +124,33 @@ class AdminAkademikKelasTest extends TestCase
         ]);
 
         $siswa = Siswa::first();
+        $siswaBaru = Siswa::create(['nama' => 'Siswa Uji Batch Rombel', 'stat_data' => 'A']);
         $ta = '2099'; // Gunakan TA dummy agar tidak bentrok
 
-        // Penempatan pertama
-        $resp1 = $this->actingAs($this->adminUser)
-            ->post(route('admin.master.kelas.penempatan.store'), [
-                'id_kelas' => $kelas->id,
-                'ta' => $ta,
-                'siswa_ids' => [$siswa->id],
-            ]);
+        $route = route('admin.master.kelas.penempatan.store');
+        $data = ['id_kelas' => $kelas->id, 'ta' => $ta];
 
-        $resp1->assertRedirect();
-        $this->assertDatabaseHas('t_kelas_siswa', [
-            'id_kelas' => $kelas->id,
-            'id_siswa' => $siswa->id,
-            'ta' => $ta,
-        ]);
+        try {
+            $this->actingAs($this->adminUser)
+                ->post($route, $data + ['siswa_ids' => [$siswa->id]])
+                ->assertRedirect()
+                ->assertSessionHas('success');
+            $this->assertDatabaseHas('t_kelas_siswa', $data + ['id_siswa' => $siswa->id]);
 
-        // Penempatan kedua (harus dicegah PNS-5)
-        $resp2 = $this->actingAs($this->adminUser)
-            ->post(route('admin.master.kelas.penempatan.store'), [
-                'id_kelas' => $kelas->id,
-                'ta' => $ta,
-                'siswa_ids' => [$siswa->id],
-            ]);
+            $this->post($route, $data + ['siswa_ids' => [$siswa->id, $siswaBaru->id]])
+                ->assertRedirect()
+                ->assertSessionHas('error', 'Sebagian siswa sudah punya penempatan di tahun ini');
+            $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswaBaru->id, 'ta' => $ta]);
+            $this->assertSame(1, KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->count());
 
-        $resp2->assertRedirect();
-        // Pastikan hanya ada 1 baris
-        $count = KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->count();
-        $this->assertEquals(1, $count);
-
-        // Cleanup
-        KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->delete();
-        $kelas->delete();
+            $this->post($route, $data + ['siswa_ids' => [$siswaBaru->id, $siswaBaru->id]])
+                ->assertSessionHas('error', 'Daftar mengandung siswa duplikat');
+            $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswaBaru->id, 'ta' => $ta]);
+        } finally {
+            KelasSiswa::whereIn('id_siswa', [$siswa->id, $siswaBaru->id])->where('ta', $ta)->delete();
+            $siswaBaru->delete();
+            $kelas->delete();
+        }
     }
 
     public function test_pindah_rombel_siswa(): void

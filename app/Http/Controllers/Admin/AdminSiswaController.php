@@ -343,10 +343,17 @@ class AdminSiswaController extends Controller
             $periodeAktif = Tahun::aktif()->whereRaw("tahun REGEXP '^[0-9]{4}[12]$'")->limit(2)->pluck('tahun');
             $ta = $periodeAktif->count() === 1 ? (int) substr($periodeAktif->first(), 0, 4) : null;
 
+            // Gunakan collation yang sama dengan indeks unik siakad_users.username.
+            $nisUnik = $db->table('m_siswa')->selectRaw('MIN(id) AS id')
+                ->whereNotIn('nis', ['', '0'])
+                ->groupByRaw('CONVERT(nis USING utf8mb4) COLLATE utf8mb4_unicode_ci')
+                ->havingRaw('COUNT(*) = 1');
+
             $siswaAktif = Siswa::query()
                 ->leftJoin('v_siswa_tanpa_akun as calon', 'calon.id', '=', 'm_siswa.id')
+                ->leftJoinSub($nisUnik, 'nis_unik', 'nis_unik.id', '=', 'm_siswa.id')
                 ->where('m_siswa.stat_data', 'A')
-                ->select('m_siswa.id', 'm_siswa.nis', 'm_siswa.nama', 'm_siswa.diterima_kelas', 'calon.id as id_calon')
+                ->select('m_siswa.id', 'm_siswa.nis', 'm_siswa.nama', 'm_siswa.diterima_kelas', 'calon.id as id_calon', 'nis_unik.id as id_nis_unik')
                 ->selectRaw('EXISTS (SELECT 1 FROM siakad_users WHERE username = m_siswa.nis) AS username_terpakai')
                 ->with('user:id_siswa,username')
                 ->withExists(['penempatanKelas as ditempatkan' => fn ($query) => $query->where('ta', $ta)])
@@ -373,6 +380,7 @@ class AdminSiswaController extends Controller
                 $alasan = match (true) {
                     $siswa->user !== null => 'Akun sudah ada (Username: ' . $siswa->user->username . ')',
                     $siswa->id_calon === null, trim($siswa->nis) === '' => 'NIS belum valid.',
+                    $siswa->id_nis_unik === null => 'NIS terdaftar pada lebih dari satu siswa.',
                     (bool) $siswa->username_terpakai => 'NIS sudah terdaftar sebagai username.',
                     ! $siswa->ditempatkan => 'Siswa belum ditempatkan pada tahun ajaran aktif.',
                     default => null,

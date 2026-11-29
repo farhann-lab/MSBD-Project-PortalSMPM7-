@@ -7,7 +7,10 @@ use App\Models\KelasSiswa;
 use App\Models\Siswa;
 use App\Models\Tahun;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class AdminAkunSiswaTest extends TestCase
@@ -91,6 +94,11 @@ class AdminAkunSiswaTest extends TestCase
             'nama' => 'Siswa Test Tanpa Rombel',
             'stat_data' => 'A',
         ]);
+        $nisDuplikat = [];
+        foreach (['9999A', '9999a'] as $nis) {
+            $nisDuplikat[] = Siswa::create(['nis' => $nis, 'nama' => 'Siswa Uji NIS ' . $nis, 'stat_data' => 'A']);
+        }
+        $this->tempatkanSiswaAktif(...$nisDuplikat);
 
         $response = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));
 
@@ -101,6 +109,11 @@ class AdminAkunSiswaTest extends TestCase
         $siswaDilewati = collect($response->json('dilewati'))->firstWhere('id_siswa', $siswaTanpaRombel->id);
         $this->assertSame('Siswa belum ditempatkan pada tahun ajaran aktif.', $siswaDilewati['keterangan'] ?? null);
         $this->assertDatabaseMissing('siakad_users', ['id_siswa' => $siswaTanpaRombel->id]);
+        foreach ($nisDuplikat as $siswa) {
+            $siswaDilewati = collect($response->json('dilewati'))->firstWhere('id_siswa', $siswa->id);
+            $this->assertSame('NIS terdaftar pada lebih dari satu siswa.', $siswaDilewati['keterangan'] ?? null);
+            $this->assertDatabaseMissing('siakad_users', ['id_siswa' => $siswa->id]);
+        }
 
         $dataSiswa1 = collect($response->json('data'))->firstWhere('id_siswa', $siswa1->id);
         $this->assertNotNull($dataSiswa1);
@@ -177,6 +190,49 @@ class AdminAkunSiswaTest extends TestCase
         $responseThird->assertStatus(200);
         $this->assertEquals(0, $responseThird->json('total_dibuat'));
         $this->assertStringContainsString('sudah memiliki akun', $responseThird->json('message'));
+    }
+
+    public function test_generate_akun_massal_splits_more_than_five_hundred_candidates(): void
+    {
+        $prefix = '9' . Str::lower(Str::random(6));
+        $nomorSiswa = array_map(fn ($nomor) => $prefix . str_pad((string) $nomor, 3, '0', STR_PAD_LEFT), range(1, 501));
+        $rows = array_map(fn ($nis) => ['nis' => $nis, 'nama' => 'Siswa Uji Batch ' . $nis, 'stat_data' => 'A'], $nomorSiswa);
+        $siswaUji = Siswa::whereIn('nis', $nomorSiswa);
+        $kelas = Kelas::firstOrFail();
+        $ta = Tahun::getTaAktif();
+        $siswaIds = [];
+        $ukuranBatch = [];
+
+        DB::listen(function (QueryExecuted $query) use (&$ukuranBatch) {
+            if ($query->sql === 'CALL sp_akun_siswa_massal(?)') {
+                $ukuranBatch[] = count(json_decode($query->bindings[0], true, flags: JSON_THROW_ON_ERROR));
+            }
+        });
+
+        try {
+            Siswa::insert($rows);
+            $siswaIds = $siswaUji->pluck('id')->all();
+            KelasSiswa::insert(array_map(
+                fn ($idSiswa) => ['id_siswa' => $idSiswa, 'id_kelas' => $kelas->id, 'ta' => $ta],
+                $siswaIds
+            ));
+
+            $response = $this->actingAs($this->admin)
+                ->postJson(route('admin.master.siswa.generate-akun-massal'))
+                ->assertOk()
+                ->assertJsonPath('success', true);
+
+            $kredensialUji = collect($response->json('data'))->whereIn('id_siswa', $siswaIds);
+            $this->assertCount(501, $kredensialUji);
+            $this->assertSame(501, User::whereIn('id_siswa', $siswaIds)->where('role', 'siswa')->count());
+            $this->assertGreaterThanOrEqual(2, count($ukuranBatch));
+            $this->assertSame(500, max($ukuranBatch));
+            $this->assertGreaterThanOrEqual(1, min($ukuranBatch));
+        } finally {
+            User::whereIn('id_siswa', $siswaIds)->delete();
+            KelasSiswa::whereIn('id_siswa', $siswaIds)->delete();
+            $siswaUji->delete();
+        }
     }
 
     /**

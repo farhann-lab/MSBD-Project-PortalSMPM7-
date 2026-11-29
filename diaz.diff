@@ -1,68 +1,232 @@
-diff --git a/app/Http/Controllers/GuruAbsensiController.php b/app/Http/Controllers/GuruAbsensiController.php
-index 4f4377b..bb8e7e3 100644
---- a/app/Http/Controllers/GuruAbsensiController.php
-+++ b/app/Http/Controllers/GuruAbsensiController.php
-@@ -8,10 +8,13 @@
- use App\Models\Pertemuan;
+diff --git a/app/Http/Controllers/Admin/AdminSiswaController.php b/app/Http/Controllers/Admin/AdminSiswaController.php
+index df8654d..33d9aaf 100644
+--- a/app/Http/Controllers/Admin/AdminSiswaController.php
++++ b/app/Http/Controllers/Admin/AdminSiswaController.php
+@@ -343,10 +343,17 @@ public function generateAkunMassal(Request $request)
+             $periodeAktif = Tahun::aktif()->whereRaw("tahun REGEXP '^[0-9]{4}[12]$'")->limit(2)->pluck('tahun');
+             $ta = $periodeAktif->count() === 1 ? (int) substr($periodeAktif->first(), 0, 4) : null;
+ 
++            // Gunakan collation yang sama dengan indeks unik siakad_users.username.
++            $nisUnik = $db->table('m_siswa')->selectRaw('MIN(id) AS id')
++                ->whereNotIn('nis', ['', '0'])
++                ->groupByRaw('CONVERT(nis USING utf8mb4) COLLATE utf8mb4_unicode_ci')
++                ->havingRaw('COUNT(*) = 1');
++
+             $siswaAktif = Siswa::query()
+                 ->leftJoin('v_siswa_tanpa_akun as calon', 'calon.id', '=', 'm_siswa.id')
++                ->leftJoinSub($nisUnik, 'nis_unik', 'nis_unik.id', '=', 'm_siswa.id')
+                 ->where('m_siswa.stat_data', 'A')
+-                ->select('m_siswa.id', 'm_siswa.nis', 'm_siswa.nama', 'm_siswa.diterima_kelas', 'calon.id as id_calon')
++                ->select('m_siswa.id', 'm_siswa.nis', 'm_siswa.nama', 'm_siswa.diterima_kelas', 'calon.id as id_calon', 'nis_unik.id as id_nis_unik')
+                 ->selectRaw('EXISTS (SELECT 1 FROM siakad_users WHERE username = m_siswa.nis) AS username_terpakai')
+                 ->with('user:id_siswa,username')
+                 ->withExists(['penempatanKelas as ditempatkan' => fn ($query) => $query->where('ta', $ta)])
+@@ -373,6 +380,7 @@ public function generateAkunMassal(Request $request)
+                 $alasan = match (true) {
+                     $siswa->user !== null => 'Akun sudah ada (Username: ' . $siswa->user->username . ')',
+                     $siswa->id_calon === null, trim($siswa->nis) === '' => 'NIS belum valid.',
++                    $siswa->id_nis_unik === null => 'NIS terdaftar pada lebih dari satu siswa.',
+                     (bool) $siswa->username_terpakai => 'NIS sudah terdaftar sebagai username.',
+                     ! $siswa->ditempatkan => 'Siswa belum ditempatkan pada tahun ajaran aktif.',
+                     default => null,
+diff --git a/tests/Feature/AdminAkademikKelasTest.php b/tests/Feature/AdminAkademikKelasTest.php
+index 1ec037d..0dfe8f4 100644
+--- a/tests/Feature/AdminAkademikKelasTest.php
++++ b/tests/Feature/AdminAkademikKelasTest.php
+@@ -124,39 +124,33 @@ public function test_penempatan_siswa_and_prevent_duplicate_in_same_ta(): void
+         ]);
+ 
+         $siswa = Siswa::first();
++        $siswaBaru = Siswa::create(['nama' => 'Siswa Uji Batch Rombel', 'stat_data' => 'A']);
+         $ta = '2099'; // Gunakan TA dummy agar tidak bentrok
+ 
+-        // Penempatan pertama
+-        $resp1 = $this->actingAs($this->adminUser)
+-            ->post(route('admin.master.kelas.penempatan.store'), [
+-                'id_kelas' => $kelas->id,
+-                'ta' => $ta,
+-                'siswa_ids' => [$siswa->id],
+-            ]);
+-
+-        $resp1->assertRedirect();
+-        $this->assertDatabaseHas('t_kelas_siswa', [
+-            'id_kelas' => $kelas->id,
+-            'id_siswa' => $siswa->id,
+-            'ta' => $ta,
+-        ]);
+-
+-        // Penempatan kedua (harus dicegah PNS-5)
+-        $resp2 = $this->actingAs($this->adminUser)
+-            ->post(route('admin.master.kelas.penempatan.store'), [
+-                'id_kelas' => $kelas->id,
+-                'ta' => $ta,
+-                'siswa_ids' => [$siswa->id],
+-            ]);
+-
+-        $resp2->assertRedirect();
+-        // Pastikan hanya ada 1 baris
+-        $count = KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->count();
+-        $this->assertEquals(1, $count);
+-
+-        // Cleanup
+-        KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->delete();
+-        $kelas->delete();
++        $route = route('admin.master.kelas.penempatan.store');
++        $data = ['id_kelas' => $kelas->id, 'ta' => $ta];
++
++        try {
++            $this->actingAs($this->adminUser)
++                ->post($route, $data + ['siswa_ids' => [$siswa->id]])
++                ->assertRedirect()
++                ->assertSessionHas('success');
++            $this->assertDatabaseHas('t_kelas_siswa', $data + ['id_siswa' => $siswa->id]);
++
++            $this->post($route, $data + ['siswa_ids' => [$siswa->id, $siswaBaru->id]])
++                ->assertRedirect()
++                ->assertSessionHas('error', 'Sebagian siswa sudah punya penempatan di tahun ini');
++            $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswaBaru->id, 'ta' => $ta]);
++            $this->assertSame(1, KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->count());
++
++            $this->post($route, $data + ['siswa_ids' => [$siswaBaru->id, $siswaBaru->id]])
++                ->assertSessionHas('error', 'Daftar mengandung siswa duplikat');
++            $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswaBaru->id, 'ta' => $ta]);
++        } finally {
++            KelasSiswa::whereIn('id_siswa', [$siswa->id, $siswaBaru->id])->where('ta', $ta)->delete();
++            $siswaBaru->delete();
++            $kelas->delete();
++        }
+     }
+ 
+     public function test_pindah_rombel_siswa(): void
+diff --git a/tests/Feature/AdminAkunSiswaTest.php b/tests/Feature/AdminAkunSiswaTest.php
+index a376ce5..b9399bc 100644
+--- a/tests/Feature/AdminAkunSiswaTest.php
++++ b/tests/Feature/AdminAkunSiswaTest.php
+@@ -7,7 +7,10 @@
  use App\Models\Siswa;
  use App\Models\Tahun;
-+use App\Support\StoredProcedureError;
- use Carbon\Carbon;
-+use Illuminate\Database\QueryException;
- use Illuminate\Http\Request;
- use Illuminate\Support\Facades\Auth;
- use Illuminate\Support\Facades\DB;
-+use Illuminate\Validation\ValidationException;
- use Throwable;
+ use App\Models\User;
++use Illuminate\Database\Events\QueryExecuted;
++use Illuminate\Support\Facades\DB;
+ use Illuminate\Support\Facades\Hash;
++use Illuminate\Support\Str;
+ use Tests\TestCase;
  
- class GuruAbsensiController extends Controller
-@@ -179,28 +182,37 @@ public function simpanAbsensi(Request $request, $pertemuanId)
+ class AdminAkunSiswaTest extends TestCase
+@@ -91,6 +94,11 @@ public function test_generate_akun_massal_creates_valid_student_accounts(): void
+             'nama' => 'Siswa Test Tanpa Rombel',
+             'stat_data' => 'A',
+         ]);
++        $nisDuplikat = [];
++        foreach (['9999A', '9999a'] as $nis) {
++            $nisDuplikat[] = Siswa::create(['nis' => $nis, 'nama' => 'Siswa Uji NIS ' . $nis, 'stat_data' => 'A']);
++        }
++        $this->tempatkanSiswaAktif(...$nisDuplikat);
  
-         $absensiData = $validated['absensi'];
-         $actorUserId = $user->id;
-+        foreach (array_keys($absensiData) as $idSiswa) {
-+            if (! is_int($idSiswa) || $idSiswa < 1 || $idSiswa > 2147483647) {
-+                throw ValidationException::withMessages(['absensi' => 'Daftar presensi mengandung ID siswa yang tidak valid.']);
-+            }
+         $response = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));
+ 
+@@ -101,6 +109,11 @@ public function test_generate_akun_massal_creates_valid_student_accounts(): void
+         $siswaDilewati = collect($response->json('dilewati'))->firstWhere('id_siswa', $siswaTanpaRombel->id);
+         $this->assertSame('Siswa belum ditempatkan pada tahun ajaran aktif.', $siswaDilewati['keterangan'] ?? null);
+         $this->assertDatabaseMissing('siakad_users', ['id_siswa' => $siswaTanpaRombel->id]);
++        foreach ($nisDuplikat as $siswa) {
++            $siswaDilewati = collect($response->json('dilewati'))->firstWhere('id_siswa', $siswa->id);
++            $this->assertSame('NIS terdaftar pada lebih dari satu siswa.', $siswaDilewati['keterangan'] ?? null);
++            $this->assertDatabaseMissing('siakad_users', ['id_siswa' => $siswa->id]);
 +        }
  
-+        $jumlahTersimpan = 0;
-+        // SP menjalankan transaksi per siswa. Pengiriman ulang memperbarui presensi yang sudah tersimpan.
-         try {
-             foreach ($absensiData as $idSiswa => $item) {
--                $status = $item['status'];
--                $keterangan = !empty($item['keterangan']) ? trim($item['keterangan']) : null;
--
--                // Eksekusi Stored Procedure sp_simpan_absensi_siswa
-                 DB::statement('CALL sp_simpan_absensi_siswa(?, ?, ?, ?, ?)', [
-                     $pertemuan->id,
-                     $idSiswa,
-                     $actorUserId,
--                    $status,
--                    $keterangan,
-+                    $item['status'],
-+                    $item['keterangan'] ?? null,
-                 ]);
-+                $jumlahTersimpan++;
-+            }
-+        } catch (QueryException $e) {
-+            $pesan = StoredProcedureError::message($e, 'Presensi siswa gagal disimpan.', reportBindings: false);
-+            if ($jumlahTersimpan > 0) {
-+                $pesan = "{$jumlahTersimpan} presensi sudah tersimpan sebelum terjadi kendala. {$pesan}";
-             }
- 
--            return redirect()->route('guru.absensi', [
--                'jadwal_id' => $pertemuan->jadwal_id,
--                'pertemuan_id' => $pertemuan->id,
--            ])->with('success', 'Presensi siswa pertemuan ke-' . $pertemuan->sesi_ke . ' berhasil disimpan.');
--        } catch (Throwable $e) {
--            return back()->withInput()->with('error', 'Gagal menyimpan presensi: ' . $e->getMessage());
-+            return back()->withInput()->with('error', $pesan);
-         }
-+
-+        return redirect()->route('guru.absensi', [
-+            'jadwal_id' => $pertemuan->jadwal_id,
-+            'pertemuan_id' => $pertemuan->id,
-+        ])->with('success', 'Presensi siswa pertemuan ke-' . $pertemuan->sesi_ke . ' berhasil disimpan.');
+         $dataSiswa1 = collect($response->json('data'))->firstWhere('id_siswa', $siswa1->id);
+         $this->assertNotNull($dataSiswa1);
+@@ -179,6 +192,49 @@ public function test_generate_akun_massal_is_idempotent(): void
+         $this->assertStringContainsString('sudah memiliki akun', $responseThird->json('message'));
      }
+ 
++    public function test_generate_akun_massal_splits_more_than_five_hundred_candidates(): void
++    {
++        $prefix = '9' . Str::lower(Str::random(6));
++        $nomorSiswa = array_map(fn ($nomor) => $prefix . str_pad((string) $nomor, 3, '0', STR_PAD_LEFT), range(1, 501));
++        $rows = array_map(fn ($nis) => ['nis' => $nis, 'nama' => 'Siswa Uji Batch ' . $nis, 'stat_data' => 'A'], $nomorSiswa);
++        $siswaUji = Siswa::whereIn('nis', $nomorSiswa);
++        $kelas = Kelas::firstOrFail();
++        $ta = Tahun::getTaAktif();
++        $siswaIds = [];
++        $ukuranBatch = [];
++
++        DB::listen(function (QueryExecuted $query) use (&$ukuranBatch) {
++            if ($query->sql === 'CALL sp_akun_siswa_massal(?)') {
++                $ukuranBatch[] = count(json_decode($query->bindings[0], true, flags: JSON_THROW_ON_ERROR));
++            }
++        });
++
++        try {
++            Siswa::insert($rows);
++            $siswaIds = $siswaUji->pluck('id')->all();
++            KelasSiswa::insert(array_map(
++                fn ($idSiswa) => ['id_siswa' => $idSiswa, 'id_kelas' => $kelas->id, 'ta' => $ta],
++                $siswaIds
++            ));
++
++            $response = $this->actingAs($this->admin)
++                ->postJson(route('admin.master.siswa.generate-akun-massal'))
++                ->assertOk()
++                ->assertJsonPath('success', true);
++
++            $kredensialUji = collect($response->json('data'))->whereIn('id_siswa', $siswaIds);
++            $this->assertCount(501, $kredensialUji);
++            $this->assertSame(501, User::whereIn('id_siswa', $siswaIds)->where('role', 'siswa')->count());
++            $this->assertGreaterThanOrEqual(2, count($ukuranBatch));
++            $this->assertSame(500, max($ukuranBatch));
++            $this->assertGreaterThanOrEqual(1, min($ukuranBatch));
++        } finally {
++            User::whereIn('id_siswa', $siswaIds)->delete();
++            KelasSiswa::whereIn('id_siswa', $siswaIds)->delete();
++            $siswaUji->delete();
++        }
++    }
++
+     /**
+      * Test admin dapat mereset password siswa satuan dan nilai password tersimpan ter-hash.
+      */
+diff --git a/tests/Feature/GuruAbsensiSiswaTest.php b/tests/Feature/GuruAbsensiSiswaTest.php
+index aeaa5d4..f63ded5 100644
+--- a/tests/Feature/GuruAbsensiSiswaTest.php
++++ b/tests/Feature/GuruAbsensiSiswaTest.php
+@@ -221,4 +221,38 @@ public function test_guru_can_save_and_update_attendance_records(): void
+         AbsensiSiswa::where('pertemuan_id', $pertemuan->id)->delete();
+         $pertemuan->delete();
+     }
++
++    public function test_guru_sees_which_attendance_was_saved_before_a_database_rejection(): void
++    {
++        $pertemuan = Pertemuan::create([
++            'jadwal_id' => $this->jadwal->id,
++            'tanggal' => date('Y-m-d'),
++            'sesi_ke' => Pertemuan::where('jadwal_id', $this->jadwal->id)->max('sesi_ke') + 1,
++            'dibuat_oleh' => $this->guruUser->id,
++        ]);
++        $siswaLuar = Siswa::create(['nama' => 'Siswa Uji Luar Rombel Presensi', 'stat_data' => 'A']);
++        $route = route('guru.absensi.simpan', $pertemuan->id);
++        $dataSiswa = ['pertemuan_id' => $pertemuan->id, 'id_siswa' => $this->siswa->id];
++
++        try {
++            $this->actingAs($this->guruUser)->post($route, [
++                'absensi' => [
++                    $this->siswa->id => ['status' => 'H'],
++                    $siswaLuar->id => ['status' => 'A'],
++                ],
++            ])->assertSessionHas('error', '1 presensi sudah tersimpan sebelum terjadi kendala. Siswa tidak terdaftar pada kelas pertemuan');
++
++            $this->assertDatabaseHas('siakad_absensi_siswa', $dataSiswa + ['status' => 'H']);
++            $this->assertDatabaseMissing('siakad_absensi_siswa', ['pertemuan_id' => $pertemuan->id, 'id_siswa' => $siswaLuar->id]);
++
++            $this->post($route, ['absensi' => [$this->siswa->id => ['status' => 'I']]])
++                ->assertSessionHas('success');
++            $this->assertDatabaseHas('siakad_absensi_siswa', $dataSiswa + ['status' => 'I']);
++            $this->assertSame(1, AbsensiSiswa::where($dataSiswa)->count());
++        } finally {
++            AbsensiSiswa::where('pertemuan_id', $pertemuan->id)->delete();
++            $pertemuan->delete();
++            $siswaLuar->delete();
++        }
++    }
  }

@@ -258,9 +258,13 @@ class AdminGuruTest extends TestCase
             ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Akun login'] === 1)
             ->assertSee($guru->nama);
 
-        $this->from($preview)->delete(route('admin.master.guru.destroy', $guru))
+        $pesanPenolakan = 'DIBLOKIR TBD-38: arti status nonaktif guru RKM belum dikonfirmasi';
+
+        $this->from(route('admin.master.guru.index'))->delete(route('admin.master.guru.destroy', $guru))
             ->assertRedirect($preview)
-            ->assertSessionHas('error', 'DIBLOKIR TBD-38: arti status nonaktif guru RKM belum dikonfirmasi');
+            ->assertSessionHas('error', $pesanPenolakan);
+
+        $this->get($preview)->assertOk()->assertSee($pesanPenolakan);
 
         $this->assertSame('A', $guru->refresh()->stat_data);
         $this->assertTrue((bool) $user->refresh()->is_active);

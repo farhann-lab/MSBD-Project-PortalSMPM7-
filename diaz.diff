@@ -1,28 +1,50 @@
-diff --git a/app/Http/Controllers/Admin/AdminGuruController.php b/app/Http/Controllers/Admin/AdminGuruController.php
-index 0d77ae0..7fead74 100644
---- a/app/Http/Controllers/Admin/AdminGuruController.php
-+++ b/app/Http/Controllers/Admin/AdminGuruController.php
-@@ -237,7 +237,8 @@ public function destroy(Guru $guru): RedirectResponse
-         try {
-             DB::connection(RoleDatabase::admin())->statement('CALL sp_nonaktifkan_guru(?)', [$guru->id]);
-         } catch (QueryException $e) {
--            return back()->with('error', StoredProcedureError::message($e, 'Guru gagal dinonaktifkan.'));
-+            return redirect()->route('admin.master.guru.tinjau-nonaktif', $guru)
-+                ->with('error', StoredProcedureError::message($e, 'Guru gagal dinonaktifkan.'));
-         }
+diff --git a/tests/Feature/AdminGuruTest.php b/tests/Feature/AdminGuruTest.php
+index d1eb0ea..6fccfee 100644
+--- a/tests/Feature/AdminGuruTest.php
++++ b/tests/Feature/AdminGuruTest.php
+@@ -258,9 +258,13 @@ public function test_admin_can_review_guru_deactivation_and_see_database_guard()
+             ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Akun login'] === 1)
+             ->assertSee($guru->nama);
  
-         return redirect()->route('admin.master.guru.index')
-diff --git a/app/Http/Controllers/Admin/AdminSiswaController.php b/app/Http/Controllers/Admin/AdminSiswaController.php
-index 59d59a8..b73c025 100644
---- a/app/Http/Controllers/Admin/AdminSiswaController.php
-+++ b/app/Http/Controllers/Admin/AdminSiswaController.php
-@@ -316,7 +316,8 @@ public function destroy(Siswa $siswa): RedirectResponse
-         try {
-             DB::connection(RoleDatabase::admin())->statement('CALL sp_nonaktifkan_siswa(?)', [$siswa->id]);
-         } catch (QueryException $e) {
--            return back()->with('error', StoredProcedureError::message($e, 'Siswa gagal dinonaktifkan.'));
-+            return redirect()->route('admin.master.siswa.tinjau-nonaktif', $siswa)
-+                ->with('error', StoredProcedureError::message($e, 'Siswa gagal dinonaktifkan.'));
-         }
+-        $this->from($preview)->delete(route('admin.master.guru.destroy', $guru))
++        $pesanPenolakan = 'DIBLOKIR TBD-38: arti status nonaktif guru RKM belum dikonfirmasi';
++
++        $this->from(route('admin.master.guru.index'))->delete(route('admin.master.guru.destroy', $guru))
+             ->assertRedirect($preview)
+-            ->assertSessionHas('error', 'DIBLOKIR TBD-38: arti status nonaktif guru RKM belum dikonfirmasi');
++            ->assertSessionHas('error', $pesanPenolakan);
++
++        $this->get($preview)->assertOk()->assertSee($pesanPenolakan);
  
-         return redirect()->route('admin.master.siswa.index')
+         $this->assertSame('A', $guru->refresh()->stat_data);
+         $this->assertTrue((bool) $user->refresh()->is_active);
+diff --git a/tests/Feature/AdminSiswaCrudTest.php b/tests/Feature/AdminSiswaCrudTest.php
+index 69fa3fa..d84b4be 100644
+--- a/tests/Feature/AdminSiswaCrudTest.php
++++ b/tests/Feature/AdminSiswaCrudTest.php
+@@ -186,6 +186,9 @@ public function test_admin_can_soft_delete_siswa_by_setting_stat_data_k(): void
+             ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Akun login'] === 1)
+             ->assertSee($siswa->nama);
+ 
++        $this->assertSame('A', $siswa->refresh()->stat_data);
++        $this->assertTrue((bool) $user->refresh()->is_active);
++
+         $response = $this->from($preview)->delete(route('admin.master.siswa.destroy', $siswa));
+ 
+         $response->assertRedirect(route('admin.master.siswa.index'));
+@@ -217,9 +220,13 @@ public function test_deactivation_preserves_a_student_placed_in_the_active_year(
+                 ->assertOk()
+                 ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Penempatan kelas'] === 1);
+ 
+-            $this->from($preview)->delete(route('admin.master.siswa.destroy', $siswa))
++            $pesanPenolakan = 'Siswa masih ditempatkan pada TA aktif; periksa proses keluar';
++
++            $this->from(route('admin.master.siswa.index'))->delete(route('admin.master.siswa.destroy', $siswa))
+                 ->assertRedirect($preview)
+-                ->assertSessionHas('error', 'Siswa masih ditempatkan pada TA aktif; periksa proses keluar');
++                ->assertSessionHas('error', $pesanPenolakan);
++
++            $this->get($preview)->assertOk()->assertSee($pesanPenolakan);
+ 
+             $this->assertSame('A', $siswa->refresh()->stat_data);
+         } finally {

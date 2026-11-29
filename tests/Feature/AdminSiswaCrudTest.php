@@ -186,6 +186,9 @@ class AdminSiswaCrudTest extends TestCase
             ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Akun login'] === 1)
             ->assertSee($siswa->nama);
 
+        $this->assertSame('A', $siswa->refresh()->stat_data);
+        $this->assertTrue((bool) $user->refresh()->is_active);
+
         $response = $this->from($preview)->delete(route('admin.master.siswa.destroy', $siswa));
 
         $response->assertRedirect(route('admin.master.siswa.index'));
@@ -217,9 +220,13 @@ class AdminSiswaCrudTest extends TestCase
                 ->assertOk()
                 ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Penempatan kelas'] === 1);
 
-            $this->from($preview)->delete(route('admin.master.siswa.destroy', $siswa))
+            $pesanPenolakan = 'Siswa masih ditempatkan pada TA aktif; periksa proses keluar';
+
+            $this->from(route('admin.master.siswa.index'))->delete(route('admin.master.siswa.destroy', $siswa))
                 ->assertRedirect($preview)
-                ->assertSessionHas('error', 'Siswa masih ditempatkan pada TA aktif; periksa proses keluar');
+                ->assertSessionHas('error', $pesanPenolakan);
+
+            $this->get($preview)->assertOk()->assertSee($pesanPenolakan);
 
             $this->assertSame('A', $siswa->refresh()->stat_data);
         } finally {

@@ -1,1304 +1,201 @@
-diff --git a/app/Http/Controllers/Admin/AdminKenaikanKelasController.php b/app/Http/Controllers/Admin/AdminKenaikanKelasController.php
-index 9ed1454..121aa36 100644
---- a/app/Http/Controllers/Admin/AdminKenaikanKelasController.php
-+++ b/app/Http/Controllers/Admin/AdminKenaikanKelasController.php
-@@ -4,16 +4,12 @@
+diff --git a/docs/SIAKAD_MIGRATIONS.md b/docs/SIAKAD_MIGRATIONS.md
+index e85ba30..8fba782 100644
+--- a/docs/SIAKAD_MIGRATIONS.md
++++ b/docs/SIAKAD_MIGRATIONS.md
+@@ -63,6 +63,23 @@ # Set SIAKAD_ALLOW_OPTIONAL_OBJECT_BOOTSTRAP=true pada .env DEV, lalu php artisa
  
- use App\Http\Controllers\Controller;
- use App\Models\Kelas;
--use App\Models\KelasSiswa;
- use App\Models\LogAktivitas;
--use App\Models\Siswa;
--use App\Models\Tahun;
- use App\Support\KenaikanKelasPratinjau;
- use App\Support\StoredProcedureError;
- use Illuminate\Database\QueryException;
- use Illuminate\Http\Request;
- use Illuminate\Support\Facades\DB;
--use Illuminate\Support\Facades\Log;
- use Illuminate\Support\Str;
- use Illuminate\Validation\ValidationException;
+ Urutan: 2 FUNCTION, 25 STORED PROCEDURE, 15 TRIGGER, 16 VIEW. Objek yang sudah ada **tidak ditimpa**, termasuk trigger atau VIEW dengan definer lama. Definer `root@localhost` dari dump **dihapus** saat membuat VIEW/TRIGGER baru; objek baru menggunakan akun pembuat schema. **Jangan gunakan akun root web-app sebagai definer di produksi.**
  
-@@ -141,346 +137,54 @@ private function validasiTingkatRombel(array $petaKelas): void
-         }
-     }
- 
--    /**
--     * Halaman Pratinjau Kenaikan Kelas & Kelulusan (KNK-1 s.d KNK-9, Alur 7.13).
--     * Membaca status kenaikan dari t_naikkelas RKM (READ-ONLY).
--     */
-     public function index(Request $request, array $pratinjau = [])
-     {
--        // 1. Ambil daftar semester genap yang tersedia dari t_naikkelas atau tahun
--        $tasmGenapList = DB::table('t_naikkelas')
--            ->select('ta')
--            ->whereRaw("ta REGEXP '^[0-9]{4}2$'")
--            ->distinct()
--            ->orderBy('ta', 'desc')
--            ->pluck('ta');
--
--        if ($tasmGenapList->isEmpty()) {
--            $tasmGenapList = collect(['20252', '20242']);
-+        $periodeRkm = DB::table('t_naikkelas')->select('ta as tasm')
-+            ->whereRaw("ta REGEXP '^[0-9]{4}2$'");
-+        $periodeMaster = DB::table('tahun')->select('tahun as tasm')
-+            ->whereRaw("tahun REGEXP '^[0-9]{4}2$'");
-+        $tasmGenapList = DB::query()->fromSub($periodeRkm->union($periodeMaster), 'periode')
-+            ->orderByDesc('tasm')->pluck('tasm');
++## Kenaikan kelas pada database yang sudah terpasang
 +
-+        $tasm = $pratinjau['tasmAsal'] ?? $request->old('tasm_asal', $request->query('tasm'));
-+        $selectedTasm = is_string($tasm) && preg_match('/^[0-9]{4}2$/', $tasm)
-+            ? $tasm : $tasmGenapList->first();
-+        if ($selectedTasm !== null && ! $tasmGenapList->containsStrict($selectedTasm)) {
-+            $tasmGenapList->prepend($selectedTasm);
-         }
- 
--        $selectedTasm = $pratinjau['tasmAsal'] ?? $request->get('tasm', $tasmGenapList->first());
--        $taAsal = (int) substr($selectedTasm, 0, 4);
--        $taTujuan = $taAsal + 1;
--
--        // 2. Data master kelas
--        $kelasList = Kelas::orderBy('tingkat')->orderBy('nama')->get();
--        $kelasTingkat8 = $kelasList->where('tingkat', 8);
--        $kelasTingkat9 = $kelasList->where('tingkat', 9);
--
--        $selectedKelasAsalId = $request->get('kelas_asal_id', '');
--        $selectedKelasTujuanId = $request->get('kelas_tujuan_id', '');
--        $filterStatus = $request->get('filter_status', 'semua'); // 'semua', 'naik', 'lulus', 'evaluasi'
--
--        // 3. Query Siswa pada TA Asal dengan status kenaikan dari t_naikkelas (READ-ONLY)
--        $query = DB::table('t_kelas_siswa as ks')
--            ->join('m_siswa as s', 's.id', '=', 'ks.id_siswa')
-+        $taAsal = $selectedTasm === null ? null : (int) substr($selectedTasm, 0, 4);
-+        $taTujuan = $taAsal === null ? null : $taAsal + 1;
-+        $kelas = Kelas::whereIn('tingkat', [7, 8, 9])->orderBy('tingkat')->orderBy('nama')->get()->keyBy('id');
-+        $petaKelas = $pratinjau['petaKelas'] ?? collect($request->old('peta_kelas', []))
-+            ->filter(is_array(...))
-+            ->map(fn (array $peta) => [
-+                'kelas_asal' => is_scalar($peta['kelas_asal'] ?? null) ? $peta['kelas_asal'] : '',
-+                'kelas_tujuan' => is_scalar($peta['kelas_tujuan'] ?? null) ? $peta['kelas_tujuan'] : '',
-+            ])->values()->all();
++Kedua prosedur kenaikan kelas memakai keputusan terbaru di RKM. Sumber penempatan dibatasi ke tingkat 7 dan 8. Tujuan harus setingkat lebih tinggi.
 +
-+        $lulusan = $selectedTasm === null ? collect() : DB::table('t_naikkelas as nk')
-+            ->join('m_siswa as s', 's.id', '=', 'nk.id_siswa')
-+            ->join('t_kelas_siswa as ks', 'ks.id_siswa', '=', 'nk.id_siswa')
-             ->join('m_kelas as k', 'k.id', '=', 'ks.id_kelas')
--            ->leftJoin('t_naikkelas as nk', function ($join) use ($selectedTasm) {
--                // Sesuai ARCHITECTURE.md 7.2 & 8.6: hanya baca id_siswa, ta, naik (catatan tidak dibaca)
--                $join->on('nk.id_siswa', '=', 's.id')
--                    ->where('nk.ta', '=', $selectedTasm)
--                    ->whereRaw('nk.id = (SELECT MAX(n2.id) FROM t_naikkelas n2 WHERE n2.id_siswa = s.id AND n2.ta = ?)', [$selectedTasm]);
--            })
--            ->leftJoin('t_kelas_siswa as ks_tujuan', function ($join) use ($taTujuan) {
--                $join->on('ks_tujuan.id_siswa', '=', 's.id')
--                    ->where('ks_tujuan.ta', '=', $taTujuan);
--            })
--            ->leftJoin('m_kelas as k_sudah', 'k_sudah.id', '=', 'ks_tujuan.id_kelas')
--            ->where('ks.ta', '=', $taAsal)
--            ->whereRaw('ks.id = (SELECT MAX(y.id) FROM t_kelas_siswa y WHERE y.id_siswa = s.id AND y.ta = ?)', [$taAsal])
--            ->where('s.stat_data', '!=', 'M'); // Hanya siswa aktif non-mutasi
--
--        if (!empty($selectedKelasAsalId)) {
--            $query->where('ks.id_kelas', $selectedKelasAsalId);
--        }
--
--        $rawStudents = $query->select([
--            's.id as id_siswa',
--            's.nama',
--            's.nis',
--            's.nisn',
--            'k.id as kelas_asal_id',
--            'k.nama as kelas_asal_nama',
--            'k.tingkat as tingkat_asal',
--            'nk.naik as status_rkm',
--            'ks_tujuan.id as id_penempatan_tujuan',
--            'k_sudah.id as id_kelas_tujuan_sudah',
--            'k_sudah.nama as nama_kelas_tujuan_sudah',
--        ])
--        ->orderBy('k.tingkat')
--        ->orderBy('k.nama')
--        ->orderBy('s.nama')
--        ->get();
--
--        // 4. Transformasi data kandidat & penetapan rekomendasi rombel tujuan
--        $students = $rawStudents->map(function ($s) use ($kelasList, $selectedKelasTujuanId) {
--            $tingkat = (int) $s->tingkat_asal;
--            $statusRkm = $s->status_rkm;
--            $sudahDitempatkan = !empty($s->id_penempatan_tujuan);
--
--            if ($tingkat === 9) {
--                // KNK-9: Siswa kelas 9 yang lulus ditandai "Lulus, tidak ditempatkan" (jangan ubah status RKM)
--                $statusType = 'lulus';
--                $statusLabel = 'Lulus, tidak ditempatkan';
--                $isEligible = false;
--                $targetKelasId = null;
--                $placementStatus = 'LULUS';
--                $placementLabel = 'Lulus (Alumni)';
--            } elseif ($statusRkm === 'Y') {
--                $statusType = 'naik';
--                $statusLabel = 'Naik Kelas';
--                $isEligible = true;
--
--                if ($sudahDitempatkan) {
--                    $placementStatus = 'SUDAH';
--                    $placementLabel = 'Sudah di ' . $s->nama_kelas_tujuan_sudah;
--                    $targetKelasId = $s->id_kelas_tujuan_sudah;
--                } else {
--                    $placementStatus = 'SIAP';
--                    $placementLabel = 'Siap Ditempatkan';
--                    // Rekomendasi rombel tujuan (pertahankan pola nama rombel, e.g. VII-1 -> VIII-1)
--                    $targetKelasId = $selectedKelasTujuanId ?: $this->guessTargetKelas($tingkat, $s->kelas_asal_nama, $kelasList);
--                }
--            } elseif ($statusRkm === 'N') {
--                // Siswa tidak naik kelas
--                $statusType = 'tinggal';
--                $statusLabel = 'Tinggal Kelas';
--                $isEligible = false;
--                $placementStatus = 'TINGGAL';
--                $placementLabel = 'Tinggal di Rombel Asal';
--                $targetKelasId = null;
--            } else {
--                // KNK-6: Siswa tanpa status kenaikan ditandai peringatan (Belum Ditetapkan di RKM)
--                $statusType = 'evaluasi';
--                $statusLabel = 'Belum Ditetapkan';
--                $isEligible = false;
--                $placementStatus = 'BELUM_DITETAPKAN';
--                $placementLabel = 'Menunggu Input RKM';
--                $targetKelasId = null;
--            }
--
--            return (object) [
--                'id_siswa' => $s->id_siswa,
--                'nama' => $s->nama,
--                'nis' => $s->nis,
--                'nisn' => $s->nisn,
--                'kelas_asal_id' => $s->kelas_asal_id,
--                'kelas_asal_nama' => $s->kelas_asal_nama,
--                'tingkat_asal' => $tingkat,
--                'status_rkm' => $statusRkm,
--                'status_type' => $statusType,
--                'status_label' => $statusLabel,
--                'is_eligible' => $isEligible,
--                'is_placed' => $sudahDitempatkan,
--                'target_kelas_id' => $targetKelasId,
--                'target_kelas_nama' => $s->nama_kelas_tujuan_sudah,
--                'placement_status' => $placementStatus,
--                'placement_label' => $placementLabel,
--            ];
--        });
--
--        // Filter status jika dipilih
--        if ($filterStatus === 'naik') {
--            $students = $students->where('status_type', 'naik');
--        } elseif ($filterStatus === 'lulus') {
--            $students = $students->where('status_type', 'lulus');
--        } elseif ($filterStatus === 'evaluasi') {
--            $students = $students->whereIn('status_type', ['tinggal', 'evaluasi']);
--        }
--
--        // 5. Metrik ringkasan
--        $totalSiswa = $rawStudents->count();
--        $totalNaik = $rawStudents->where('tingkat_asal', '<', 9)->where('status_rkm', 'Y')->count();
--        $totalLulus = $rawStudents->where('tingkat_asal', 9)->where('status_rkm', 'Y')->count();
--        $totalEvaluasi = $rawStudents->where('status_rkm', '!=', 'Y')->count();
--        $totalSiap = $students->where('placement_status', 'SIAP')->count();
--        $totalSudah = $rawStudents->whereNotNull('id_penempatan_tujuan')->count();
--
--        // Cari rombel terpilih saat ini
--        $selectedKelasAsal = $selectedKelasAsalId ? $kelasList->firstWhere('id', $selectedKelasAsalId) : null;
--
--        return view('pages.admin.akademik.kenaikan', compact(
--            'tasmGenapList',
--            'selectedTasm',
--            'taAsal',
--            'taTujuan',
--            'kelasList',
--            'kelasTingkat8',
--            'kelasTingkat9',
--            'selectedKelasAsalId',
--            'selectedKelasAsal',
--            'selectedKelasTujuanId',
--            'filterStatus',
--            'students',
--            'totalSiswa',
--            'totalNaik',
--            'totalLulus',
--            'totalEvaluasi',
--            'totalSiap',
--            'totalSudah'
--        ) + $pratinjau);
--    }
--
--    /**
--     * Eksekusi Penempatan Siswa ke Tahun Ajaran Baru dalam 1 Transaksi Penuh (KNK-7, ARCHITECTURE 8.8).
--     * Dilarang melakukan penyimpanan otomatis sebelum konfirmasi admin.
--     */
--    public function eksekusi(Request $request)
--    {
--        $validated = $request->validate([
--            'tasm_asal' => ['required', 'string', 'regex:/^[0-9]{4}2$/'],
--            'ta_tujuan' => ['required', 'integer'],
--            'konfirmasi' => ['required', 'in:1'],
--            'siswa_ids' => ['required', 'array', 'min:1'],
--            'siswa_ids.*' => ['integer', 'exists:m_siswa,id'],
--            'kelas_tujuan' => ['required', 'array'],
--        ], [
--            'konfirmasi.required' => 'Anda harus mencentang kotak konfirmasi sebelum mengeksekusi kenaikan kelas.',
--            'siswa_ids.required' => 'Pilih setidaknya satu siswa yang memenuhi syarat kenaikan kelas.',
--            'siswa_ids.min' => 'Pilih setidaknya satu siswa untuk ditempatkan.',
-+            ->where('nk.ta', $selectedTasm)
-+            ->where('nk.naik', 'Y')
-+            ->where('ks.ta', $taAsal)
-+            ->where('k.tingkat', 9)
-+            ->where('s.stat_data', '<>', 'M')
-+            ->whereRaw('nk.id = (SELECT MAX(n.id) FROM t_naikkelas n WHERE n.id_siswa = nk.id_siswa AND n.ta = nk.ta)')
-+            ->whereRaw('ks.id = (SELECT MAX(x.id) FROM t_kelas_siswa x WHERE x.id_siswa = ks.id_siswa AND x.ta = ks.ta)')
-+            ->orderBy('k.nama')->orderBy('s.nama')->get(['s.nama', 'k.nama as rombel']);
++Untuk database MySQL yang masih memakai definisi lama, cadangkan definisi kedua prosedur dan periksa hak `EXECUTE` sebelum menerapkan pembaruan. Jalankan perintah berikut pada database uji atau DEV yang memiliki tabel RKM dan fungsi `fn_ta_dari_tasm`.
 +
-+        return view('pages.admin.akademik.kenaikan', [
-+            'tasmGenapList' => $tasmGenapList,
-+            'selectedTasm' => $selectedTasm,
-+            'taTujuan' => $taTujuan,
-+            'kelas' => $kelas,
-+            'petaKelas' => $petaKelas,
-+            'hasilPratinjau' => $pratinjau['hasilPratinjau'] ?? null,
-+            'tokenPratinjau' => $pratinjau['tokenPratinjau'] ?? null,
-+            'lulusan' => $lulusan,
-         ]);
--
--        $tasmAsal = $validated['tasm_asal'];
--        $taTujuan = (int) $validated['ta_tujuan'];
--        $taAsal = (int) substr($tasmAsal, 0, 4);
--        $siswaIds = array_unique($validated['siswa_ids']);
--        $kelasTujuanMap = $validated['kelas_tujuan'];
--
--        // Validasi tahun tujuan harus tepat 1 tahun di atas tahun asal
--        if ($taTujuan !== $taAsal + 1) {
--            return redirect()->back()
--                ->with('error', 'Tahun tujuan harus tepat 1 tahun di atas tahun ajaran asal.')
--                ->withInput();
--        }
--
--        $lockName = "siakad:penempatan:{$taTujuan}";
--        $disimpan = 0;
--        $dilewati = 0;
--
--        try {
--            DB::transaction(function () use ($lockName, $tasmAsal, $taAsal, $taTujuan, $siswaIds, $kelasTujuanMap, &$disimpan, &$dilewati) {
--                // Per ARCHITECTURE.md 8.8: ambil user-level lock untuk mencegah konflik penempatan konkuren
--                $locked = DB::select("SELECT GET_LOCK(?, 5) as locked", [$lockName]);
--                if (empty($locked) || $locked[0]->locked != 1) {
--                    throw new \RuntimeException('Gagal memperoleh lock transaksi penempatan. Silakan coba lagi.');
--                }
--
--                foreach ($siswaIds as $idSiswa) {
--                    $targetKelasId = $kelasTujuanMap[$idSiswa] ?? null;
--
--                    // 1. Validasi target kelas ada
--                    if (!$targetKelasId || !Kelas::where('id', $targetKelasId)->exists()) {
--                        $dilewati++;
--                        continue;
--                    }
--
--                    // 2. Periksa status RKM: hanya siswa dengan keputusan naik 'Y' pada t_naikkelas
--                    $naikRecord = DB::table('t_naikkelas')
--                        ->where('id_siswa', $idSiswa)
--                        ->where('ta', $tasmAsal)
--                        ->orderBy('id', 'desc')
--                        ->first(['id', 'naik']);
--
--                    if (!$naikRecord || $naikRecord->naik !== 'Y') {
--                        $dilewati++;
--                        continue;
--                    }
--
--                    // 3. Pastikan siswa bukan kelas 9 (lulusan tidak ditempatkan di TA baru per KNK-9)
--                    $lastClass = DB::table('t_kelas_siswa as ks')
--                        ->join('m_kelas as k', 'k.id', '=', 'ks.id_kelas')
--                        ->where('ks.id_siswa', $idSiswa)
--                        ->where('ks.ta', $taAsal)
--                        ->orderBy('ks.id', 'desc')
--                        ->first(['k.tingkat']);
--
--                    if ($lastClass && (int) $lastClass->tingkat === 9) {
--                        $dilewati++;
--                        continue; // Siswa kelas 9 lulus tidak ditempatkan
--                    }
--
--                    // 4. Pastikan belum ditempatkan pada TA tujuan (idempotent / cegah duplikasi)
--                    $alreadyPlaced = DB::table('t_kelas_siswa')
--                        ->where('id_siswa', $idSiswa)
--                        ->where('ta', $taTujuan)
--                        ->exists();
--
--                    if ($alreadyPlaced) {
--                        $dilewati++;
--                        continue;
--                    }
--
--                    // 5. Eksekusi penempatan baru ke t_kelas_siswa
--                    KelasSiswa::create([
--                        'id_kelas' => $targetKelasId,
--                        'id_siswa' => $idSiswa,
--                        'ta' => $taTujuan,
--                    ]);
--
--                    $disimpan++;
--                }
--
--                // Lepas lock setelah transaksi selesai
--                DB::select("DO RELEASE_LOCK(?)", [$lockName]);
--            });
--
--            // Catat log aktivitas jika ada siswa yang berhasil ditempatkan
--            if ($disimpan > 0) {
--                LogAktivitas::catat(
--                    auth()->id(),
--                    'KENAIKAN_KELAS',
--                    't_kelas_siswa',
--                    $taTujuan,
--                    "Berhasil menempatkan {$disimpan} siswa dari periode {$tasmAsal} ke TA {$taTujuan}."
--                );
--            }
--
--            $pesan = "Kenaikan kelas berhasil diproses! {$disimpan} siswa berhasil ditempatkan ke Tahun Ajaran {$taTujuan}.";
--            if ($dilewati > 0) {
--                $pesan .= " ({$dilewati} siswa dilewati karena sudah ditempatkan atau tidak memenuhi syarat).";
--            }
--
--            return redirect()->route('admin.akademik.kenaikan', [
--                'tasm' => $tasmAsal,
--                'kelas_asal_id' => $request->get('kelas_asal_id'),
--            ])->with('success', $pesan);
--
--        } catch (\Throwable $e) {
--            DB::select("DO RELEASE_LOCK(?)", [$lockName]);
--            Log::error('Gagal memproses kenaikan kelas: ' . $e->getMessage());
--
--            return redirect()->back()
--                ->with('error', 'Terjadi kesalahan sistem saat mengeksekusi kenaikan kelas: ' . $e->getMessage())
--                ->withInput();
--        }
--    }
--
--    /**
--     * Helper tebakan rombel tujuan berdasarkan nama rombel asal (KNK-3: Mempertahankan kelompok rombel asal).
--     * Contoh: "VII-1 (Fullday)" -> "VIII-1 (Fullday)", "VIII-4 (Reguler)" -> "IX-4 (Fullday)" / "IX-5 (Reguler)".
--     */
--    private function guessTargetKelas(int $tingkatAsal, string $namaAsal, $kelasList): ?int
--    {
--        $tingkatTujuan = $tingkatAsal + 1;
--        if ($tingkatTujuan > 9) {
--            return null; // Kelas 9 lulus
--        }
--
--        // Ambil nomor rombel dan program dari nama kelas asal (misal VII-1 -> 1)
--        if (preg_match('/(?:VII|VIII|IX)-(\d+)/i', $namaAsal, $matches)) {
--            $nomorRombel = $matches[1];
--            // Cari kelas di tingkat tujuan dengan nomor rombel yang sama
--            $kandidat = $kelasList->first(function ($k) use ($tingkatTujuan, $nomorRombel) {
--                return (int) $k->tingkat === $tingkatTujuan && str_contains($k->nama, "-{$nomorRombel}");
--            });
--
--            if ($kandidat) {
--                return $kandidat->id;
--            }
--        }
--
--        // Fallback: kelas pertama pada tingkat tujuan
--        return $kelasList->where('tingkat', $tingkatTujuan)->first()?->id;
-     }
- }
-diff --git a/resources/views/pages/admin/akademik/kenaikan.blade.php b/resources/views/pages/admin/akademik/kenaikan.blade.php
-index e72e8d7..693d667 100644
---- a/resources/views/pages/admin/akademik/kenaikan.blade.php
-+++ b/resources/views/pages/admin/akademik/kenaikan.blade.php
-@@ -1,401 +1,262 @@
--<x-layouts.admin 
--    title="Kenaikan Kelas & Kelulusan" 
-+<x-layouts.admin
-+    title="Kenaikan Kelas & Kelulusan"
-     activeMenu="akademik-kenaikan"
-     :breadcrumbs="[
-         ['label' => 'Akademik', 'url' => route('admin.akademik.kenaikan')],
-         ['label' => 'Kenaikan Kelas', 'url' => ''],
-     ]"
- >
--    <div class="space-y-6">
-+    @php
-+        $kelasAsal = $kelas->whereIn('tingkat', [7, 8]);
-+        $kelasTujuan = $kelas->whereIn('tingkat', [8, 9]);
-+        $barisPeta = $petaKelas ?: [['kelas_asal' => '', 'kelas_tujuan' => '']];
-+        $statusLabels = [
-+            'SIAP' => 'Siap',
-+            'BELUM_DIPETAKAN' => 'Belum dipetakan',
-+            'KELAS_TUJUAN_TIDAK_ADA' => 'Kelas tujuan tidak ada',
-+            'SUDAH_DITEMPATKAN' => 'Sudah ditempatkan',
-+        ];
-+    @endphp
- 
--        <!-- Flash Message Alerts -->
--        @if(session('success'))
--            <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm flex items-center justify-between gap-3 shadow-xs">
--                <div class="flex items-center gap-2">
--                    <x-icon name="check-circle" class="w-5 h-5 text-emerald-600 shrink-0" />
--                    <span class="font-medium">{{ session('success') }}</span>
--                </div>
--                <button type="button" onclick="this.parentElement.remove()" class="text-emerald-600 hover:text-emerald-800 font-bold">&times;</button>
--            </div>
-+    <div class="space-y-6">
-+        @if (session('success'))
-+            <p role="status" class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{{ session('success') }}</p>
-         @endif
--
--        @if(session('error'))
--            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-center justify-between gap-3 shadow-xs">
--                <div class="flex items-center gap-2">
--                    <x-icon name="exclamation-circle" class="w-5 h-5 text-rose-600 shrink-0" />
--                    <span class="font-medium">{{ session('error') }}</span>
--                </div>
--                <button type="button" onclick="this.parentElement.remove()" class="text-rose-600 hover:text-rose-800 font-bold">&times;</button>
--            </div>
-+        @if (session('error'))
-+            <p role="alert" class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{{ session('error') }}</p>
-         @endif
--
--        @if(isset($errors) && $errors->any())
--            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm shadow-xs space-y-1">
--                <div class="font-bold flex items-center gap-2">
--                    <x-icon name="exclamation-circle" class="w-4 h-4 text-rose-600" />
--                    <span>Terjadi kesalahan validasi:</span>
--                </div>
--                <ul class="list-disc list-inside text-rose-700 pl-4 space-y-0.5">
--                    @foreach($errors->all() as $err)
--                        <li>{{ $err }}</li>
--                    @endforeach
--                </ul>
--            </div>
-+        @if ($errors->any())
-+            <ul role="alert" class="list-inside list-disc space-y-1 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-+                @foreach ($errors->all() as $error)
-+                    <li>{{ $error }}</li>
-+                @endforeach
-+            </ul>
-         @endif
- 
--        <!-- Header Action Card -->
--        <div class="p-6 rounded-3xl bg-white border border-border-soft shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-+        <section class="space-y-5 rounded-3xl border border-border-soft bg-white p-6 shadow-xs" aria-labelledby="judul-pemetaan">
-             <div>
--                <h2 class="text-xl font-bold text-darkgreen tracking-tight">Kenaikan Kelas & Penempatan Tahun Ajaran Baru (KNK)</h2>
--                <p class="text-xs sm:text-sm text-muted-text mt-1">
--                    Pratinjau keputusan kenaikan kelas dari <code class="bg-soft px-1.5 py-0.5 rounded text-darkgreen font-mono text-xs">t_naikkelas</code> RKM (Read-Only) dan eksekusi penempatan ke Tahun Ajaran Baru via Stored Procedure / Transaksi Database.
--                </p>
--            </div>
--            <div class="flex items-center gap-2 shrink-0">
--                <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-forest/10 text-forest text-xs font-semibold">
--                    <x-icon name="academic-cap" class="w-4 h-4" />
--                    <span>Target TA: {{ $taTujuan }}/{{ $taTujuan + 1 }}</span>
--                </span>
--            </div>
--        </div>
--
--        <!-- Metric Cards -->
--        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
--            <div class="p-5 rounded-2xl bg-white border border-border-soft shadow-xs">
--                <span class="text-xs font-semibold uppercase tracking-wider text-muted-text">Rombel Asal Terpilih</span>
--                <div class="text-lg sm:text-xl font-bold text-darkgreen mt-1 truncate">
--                    {{ $selectedKelasAsal ? $selectedKelasAsal->nama : 'Semua Rombel' }}
--                </div>
--                <span class="text-xs text-muted-text mt-0.5 block">Periode Evaluasi: TASM {{ $selectedTasm }}</span>
--            </div>
--            <div class="p-5 rounded-2xl bg-white border border-border-soft shadow-xs">
--                <span class="text-xs font-semibold uppercase tracking-wider text-muted-text">Total Siswa Terdaftar</span>
--                <div class="text-xl font-bold text-darkgreen mt-1">{{ $totalSiswa }} Siswa</div>
--                <span class="text-xs text-emerald-600 mt-0.5 block font-medium">T.A {{ $taAsal }}/{{ $taAsal + 1 }}</span>
--            </div>
--            <div class="p-5 rounded-2xl bg-white border border-border-soft shadow-xs">
--                <span class="text-xs font-semibold uppercase tracking-wider text-emerald-700">Memenuhi Syarat Naik</span>
--                <div class="text-xl font-bold text-emerald-600 mt-1">{{ $totalNaik }} Siswa</div>
--                <span class="text-xs text-emerald-700/80 mt-0.5 block">{{ $totalSiap }} Siap Ditempatkan, {{ $totalSudah }} Sudah</span>
--            </div>
--            <div class="p-5 rounded-2xl bg-white border border-border-soft shadow-xs">
--                <span class="text-xs font-semibold uppercase tracking-wider text-amber-700">Lulus / Perlu Tinjauan</span>
--                <div class="text-xl font-bold text-amber-600 mt-1">
--                    {{ $totalLulus }} Lulus / {{ $totalEvaluasi }} Tinjau
--                </div>
--                <span class="text-xs text-amber-700/80 mt-0.5 block">Kelas 9 Lulus & Status Belum Terisi</span>
--            </div>
--        </div>
--
--        <!-- Filter & Konfigurasi Migrasi -->
--        <form method="GET" action="{{ route('admin.akademik.kenaikan') }}" class="p-6 rounded-3xl bg-soft/60 border border-border-soft shadow-xs space-y-4">
--            <div class="flex items-center justify-between">
--                <h3 class="text-sm font-bold text-darkgreen uppercase tracking-wider flex items-center gap-2">
--                    <x-icon name="adjustments-horizontal" class="w-4 h-4 text-forest" />
--                    <span>Filter & Konfigurasi Rombel Tujuan</span>
--                </h3>
--                <span class="text-xs text-muted-text">Pilih rombel untuk mempersempit pratinjau</span>
-+                <h2 id="judul-pemetaan" class="text-xl font-bold text-darkgreen">Pemetaan Rombel Kenaikan Kelas</h2>
-+                <p class="mt-1 text-sm text-muted-text">Pilih tujuan untuk tiap rombel asal. Keputusan naik dibaca dari t_naikkelas di RKM.</p>
-             </div>
- 
--            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
--                <!-- 1. Periode Evaluasi -->
--                <div>
--                    <label class="block text-xs font-semibold text-darkgreen mb-1.5">1. Periode Asal (Semester Genap)</label>
--                    <select name="tasm" onchange="this.form.submit()" class="w-full px-3.5 py-2.5 rounded-xl border border-border-soft bg-white text-xs sm:text-sm text-darkgreen font-medium focus:ring-2 focus:ring-mint focus:outline-hidden">
--                        @foreach($tasmGenapList as $tasm)
--                            @php
--                                $th = (int) substr($tasm, 0, 4);
--                            @endphp
--                            <option value="{{ $tasm }}" {{ $selectedTasm === $tasm ? 'selected' : '' }}>
--                                T.A {{ $th }}/{{ $th + 1 }} Genap ({{ $tasm }})
--                            </option>
--                        @endforeach
--                    </select>
--                </div>
--
--                <!-- 2. Rombel Asal -->
--                <div>
--                    <label class="block text-xs font-semibold text-darkgreen mb-1.5">2. Pilih Rombel Asal</label>
--                    <select name="kelas_asal_id" onchange="this.form.submit()" class="w-full px-3.5 py-2.5 rounded-xl border border-border-soft bg-white text-xs sm:text-sm text-darkgreen font-medium focus:ring-2 focus:ring-mint focus:outline-hidden">
--                        <option value="">-- Tampilkan Semua Rombel --</option>
--                        @foreach($kelasList as $k)
--                            <option value="{{ $k->id }}" {{ $selectedKelasAsalId == $k->id ? 'selected' : '' }}>
--                                [Tingkat {{ $k->tingkat }}] {{ $k->nama }}
--                            </option>
--                        @endforeach
--                    </select>
--                </div>
--
--                <!-- 3. Rombel Tujuan Massal -->
--                <div>
--                    <label class="block text-xs font-semibold text-darkgreen mb-1.5">3. Alokasi Rombel Tujuan Massal</label>
--                    <select id="select-rombel-massal" class="w-full px-3.5 py-2.5 rounded-xl border border-border-soft bg-white text-xs sm:text-sm text-darkgreen font-medium focus:ring-2 focus:ring-mint focus:outline-hidden">
--                        <option value="">-- Terapkan Massal ke Siswa Terpilih --</option>
--                        @foreach($kelasList as $k)
--                            <option value="{{ $k->id }}">
--                                [Tingkat {{ $k->tingkat }}] {{ $k->nama }} (TA {{ $taTujuan }})
--                            </option>
--                        @endforeach
--                    </select>
--                </div>
--
--                <!-- 4. Filter Status -->
--                <div>
--                    <label class="block text-xs font-semibold text-darkgreen mb-1.5">4. Filter Status Siswa</label>
--                    <select name="filter_status" onchange="this.form.submit()" class="w-full px-3.5 py-2.5 rounded-xl border border-border-soft bg-white text-xs sm:text-sm text-darkgreen font-medium focus:ring-2 focus:ring-mint focus:outline-hidden">
--                        <option value="semua" {{ $filterStatus === 'semua' ? 'selected' : '' }}>Semua Status</option>
--                        <option value="naik" {{ $filterStatus === 'naik' ? 'selected' : '' }}>Hanya Naik Kelas</option>
--                        <option value="lulus" {{ $filterStatus === 'lulus' ? 'selected' : '' }}>Hanya Kelas 9 Lulus</option>
--                        <option value="evaluasi" {{ $filterStatus === 'evaluasi' ? 'selected' : '' }}>Tinggal / Belum Ditetapkan</option>
--                    </select>
--                </div>
--            </div>
--        </form>
--
--        <!-- Form Eksekusi Kenaikan (HANYA DIEKSEKUSI SETELAH KONFIRMASI ADMIN) -->
--        <form id="formEksekusiKenaikan" method="POST" action="{{ route('admin.akademik.kenaikan.eksekusi') }}">
--            @csrf
--            <input type="hidden" name="tasm_asal" value="{{ $selectedTasm }}">
--            <input type="hidden" name="ta_tujuan" value="{{ $taTujuan }}">
--            <input type="hidden" name="kelas_asal_id" value="{{ $selectedKelasAsalId }}">
--
--            <!-- Students Selection Table -->
--            <div class="bg-white rounded-3xl border border-border-soft shadow-xs overflow-hidden">
--                <div class="p-5 border-b border-border-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
--                    <div class="flex items-center gap-3">
--                        <input type="checkbox" id="check-all" class="rounded-md border-border-soft text-forest focus:ring-mint w-4 h-4 cursor-pointer">
--                        <label for="check-all" class="text-xs font-bold text-darkgreen cursor-pointer">
--                            Pilih Seluruh Siswa Siap Ditempatkan (<span id="eligible-count">{{ $totalSiap }}</span> Siswa)
-+            @if ($tasmGenapList->isEmpty() || $kelasAsal->isEmpty() || $kelasTujuan->isEmpty())
-+                <p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">Pemetaan memerlukan semester genap dan data rombel asal serta tujuan.</p>
-+            @else
-+                <form id="form-pemetaan-kenaikan" method="POST" action="{{ route('admin.akademik.kenaikan.pratinjau') }}" class="space-y-5">
-+                    @csrf
-+                    <div class="grid gap-4 sm:grid-cols-2">
-+                        <label class="space-y-1.5 text-sm font-semibold text-darkgreen">
-+                            <span>Semester Asal (Genap)</span>
-+                            <select id="semester-asal" name="tasm_asal" required class="w-full rounded-xl border border-border-soft bg-white px-3 py-2.5 font-normal">
-+                                @foreach ($tasmGenapList as $tasm)
-+                                    @php($tahun = (int) substr($tasm, 0, 4))
-+                                    <option value="{{ $tasm }}" @selected($selectedTasm === $tasm)>{{ $tahun }}/{{ $tahun + 1 }} Genap ({{ $tasm }})</option>
-+                                @endforeach
-+                            </select>
-+                        </label>
-+                        <label class="space-y-1.5 text-sm font-semibold text-darkgreen">
-+                            <span>Tahun Ajaran Tujuan</span>
-+                            <input id="tahun-tujuan" type="text" inputmode="numeric" name="ta_tujuan" value="{{ $taTujuan }}" readonly class="w-full rounded-xl border border-border-soft bg-soft px-3 py-2.5">
-                         </label>
-                     </div>
--                    <div class="flex items-center gap-2 text-xs text-muted-text">
--                        <x-icon name="information-circle" class="w-4 h-4 text-forest shrink-0" />
--                        <span>Siswa kelas 9 & siswa tanpa status naik otomatis dikecualikan dari pemilihan penempatan.</span>
--                    </div>
--                </div>
- 
--                <div class="overflow-x-auto">
--                    <table class="w-full text-left text-xs sm:text-sm divide-y divide-border-soft">
--                        <thead class="bg-soft/75 text-darkgreen font-bold text-xs uppercase tracking-wider">
--                            <tr>
--                                <th class="py-3.5 px-4 sm:px-6 w-12 text-center">Pilih</th>
--                                <th class="py-3.5 px-4 sm:px-6">NIS & Nama Siswa</th>
--                                <th class="py-3.5 px-4 sm:px-6">Rombel Asal</th>
--                                <th class="py-3.5 px-4 sm:px-6 text-center">Keputusan RKM</th>
--                                <th class="py-3.5 px-4 sm:px-6">Rombel Tujuan (Dapat Disesuaikan)</th>
--                                <th class="py-3.5 px-4 sm:px-6 text-center">Status Penempatan</th>
--                            </tr>
--                        </thead>
--                        <tbody class="divide-y divide-border-soft">
--                            @forelse($students as $s)
--                                <tr class="hover:bg-soft/40 transition-colors {{ $s->status_type === 'evaluasi' ? 'bg-amber-50/20' : ($s->status_type === 'lulus' ? 'bg-sky-50/20' : '') }}">
--                                    <!-- 1. Checkbox -->
--                                    <td class="py-3.5 px-4 sm:px-6 text-center">
--                                        @if($s->is_eligible && !$s->is_placed)
--                                            <input type="checkbox" 
--                                                   name="siswa_ids[]" 
--                                                   value="{{ $s->id_siswa }}" 
--                                                   class="student-checkbox rounded-md border-border-soft text-forest focus:ring-mint w-4 h-4 cursor-pointer"
--                                                   checked>
--                                        @else
--                                            <input type="checkbox" 
--                                                   class="rounded-md border-border-soft text-gray-300 w-4 h-4 cursor-not-allowed bg-gray-100" 
--                                                   disabled>
--                                        @endif
--                                    </td>
--
--                                    <!-- 2. Siswa Info -->
--                                    <td class="py-3.5 px-4 sm:px-6">
--                                        <div class="font-bold text-darkgreen">{{ $s->nama }}</div>
--                                        <div class="text-[11px] font-mono text-muted-text">
--                                            NIS: {{ $s->nis ?? '-' }} @if($s->nisn) | NISN: {{ $s->nisn }} @endif
--                                        </div>
--                                    </td>
--
--                                    <!-- 3. Rombel Asal -->
--                                    <td class="py-3.5 px-4 sm:px-6">
--                                        <span class="inline-flex items-center gap-1 font-semibold text-darkgreen">
--                                            {{ $s->kelas_asal_nama }}
--                                        </span>
--                                        <span class="text-[11px] text-muted-text block">Tingkat {{ $s->tingkat_asal }}</span>
--                                    </td>
-+                    <div id="daftar-pemetaan" class="space-y-3">
-+                        @foreach ($barisPeta as $index => $peta)
-+                            <div data-baris-peta class="grid gap-3 rounded-xl border border-border-soft p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-+                                <label class="space-y-1.5 text-sm font-semibold text-darkgreen">
-+                                    <span>Pilih Rombel Asal</span>
-+                                    <select data-asal name="peta_kelas[{{ $index }}][kelas_asal]" required class="w-full rounded-xl border border-border-soft bg-white px-3 py-2.5 font-normal">
-+                                        <option value="">Pilih rombel tingkat 7 atau 8</option>
-+                                        @foreach ($kelasAsal as $rombel)
-+                                            <option value="{{ $rombel->id }}" data-tingkat="{{ $rombel->tingkat }}" @selected((string) $peta['kelas_asal'] === (string) $rombel->id)>{{ $rombel->nama }} (Tingkat {{ $rombel->tingkat }})</option>
-+                                        @endforeach
-+                                    </select>
-+                                </label>
-+                                <label class="space-y-1.5 text-sm font-semibold text-darkgreen">
-+                                    <span>Pilih Rombel Tujuan</span>
-+                                    <select data-tujuan name="peta_kelas[{{ $index }}][kelas_tujuan]" required class="w-full rounded-xl border border-border-soft bg-white px-3 py-2.5 font-normal">
-+                                        <option value="">Pilih rombel setingkat lebih tinggi</option>
-+                                        @foreach ($kelasTujuan as $rombel)
-+                                            <option value="{{ $rombel->id }}" data-tingkat="{{ $rombel->tingkat }}" @selected((string) $peta['kelas_tujuan'] === (string) $rombel->id)>{{ $rombel->nama }} (Tingkat {{ $rombel->tingkat }})</option>
-+                                        @endforeach
-+                                    </select>
-+                                </label>
-+                                <button type="button" data-hapus class="rounded-xl border border-border-soft px-4 py-2.5 text-sm font-semibold text-rose-700 disabled:opacity-40">Hapus</button>
-+                            </div>
-+                        @endforeach
-+                    </div>
- 
--                                    <!-- 4. Keputusan RKM (Read-Only) -->
--                                    <td class="py-3.5 px-4 sm:px-6 text-center">
--                                        @if($s->status_type === 'lulus')
--                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-800 border border-sky-200 inline-flex items-center gap-1">
--                                                <x-icon name="academic-cap" class="w-3.5 h-3.5" />
--                                                <span>{{ $s->status_label }}</span>
--                                            </span>
--                                        @elseif($s->status_type === 'naik')
--                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
--                                                <x-icon name="arrow-trending-up" class="w-3.5 h-3.5" />
--                                                <span>{{ $s->status_label }}</span>
--                                            </span>
--                                        @elseif($s->status_type === 'tinggal')
--                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800 border border-rose-200 inline-flex items-center gap-1">
--                                                <x-icon name="arrow-path" class="w-3.5 h-3.5" />
--                                                <span>{{ $s->status_label }}</span>
--                                            </span>
--                                        @else
--                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1" title="Keputusan kenaikan belum diisi oleh wali kelas di RKM">
--                                                <x-icon name="exclamation-triangle" class="w-3.5 h-3.5" />
--                                                <span>{{ $s->status_label }}</span>
--                                            </span>
--                                        @endif
--                                    </td>
-+                    <div class="flex flex-wrap justify-between gap-3">
-+                        <button id="tambah-pemetaan" type="button" class="rounded-xl border border-border-soft px-4 py-2.5 text-sm font-semibold text-darkgreen">Tambah Pemetaan</button>
-+                        <button type="submit" class="rounded-xl bg-forest px-4 py-2.5 text-sm font-semibold text-white hover:bg-forest/90">Jalankan Pratinjau</button>
-+                    </div>
-+                </form>
-+            @endif
-+        </section>
- 
--                                    <!-- 5. Rombel Tujuan (Dapat Disesuaikan Sebelum Konfirmasi) -->
--                                    <td class="py-3.5 px-4 sm:px-6">
--                                        @if($s->is_eligible)
--                                            @if($s->is_placed)
--                                                <div class="text-xs font-semibold text-darkgreen">
--                                                    {{ $s->target_kelas_nama }}
--                                                </div>
--                                                <span class="text-[10px] text-muted-text">Telah terdaftar pada TA {{ $taTujuan }}</span>
--                                            @else
--                                                <select name="kelas_tujuan[{{ $s->id_siswa }}]" class="target-select w-full max-w-xs px-2.5 py-1.5 rounded-lg border border-border-soft bg-white text-xs text-darkgreen font-medium focus:ring-1 focus:ring-mint focus:outline-hidden">
--                                                    @foreach($kelasList as $k)
--                                                        @if($k->tingkat > $s->tingkat_asal)
--                                                            <option value="{{ $k->id }}" {{ $s->target_kelas_id == $k->id ? 'selected' : '' }}>
--                                                                {{ $k->nama }} (Tingkat {{ $k->tingkat }})
--                                                            </option>
--                                                        @endif
--                                                    @endforeach
--                                                </select>
--                                            @endif
--                                        @elseif($s->status_type === 'lulus')
--                                            <span class="text-xs text-muted-text italic">Tidak Ditempatkan (Alumni)</span>
--                                        @else
--                                            <span class="text-xs text-muted-text italic">-</span>
--                                        @endif
--                                    </td>
-+        @if ($hasilPratinjau !== null)
-+            @php($jumlahStatus = collect($hasilPratinjau)->countBy('status_pratinjau'))
-+            <section class="overflow-hidden rounded-3xl border border-border-soft bg-white shadow-xs" aria-labelledby="judul-pratinjau">
-+                <div class="space-y-4 border-b border-border-soft p-5">
-+                    <h2 id="judul-pratinjau" class="text-lg font-bold text-darkgreen">Hasil Pratinjau TA {{ $taTujuan }}/{{ $taTujuan + 1 }}</h2>
-+                    @if ($hasilPratinjau)
-+                        <dl class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-+                            @foreach ($statusLabels as $status => $label)
-+                                <div class="rounded-xl bg-soft px-3 py-2.5">
-+                                    <dt class="text-xs text-muted-text">{{ $label }}</dt>
-+                                    <dd class="mt-1 text-lg font-bold text-darkgreen">{{ $jumlahStatus->get($status, 0) }}</dd>
-+                                </div>
-+                            @endforeach
-+                        </dl>
-+                    @endif
-+                </div>
- 
--                                    <!-- 6. Status Penempatan -->
--                                    <td class="py-3.5 px-4 sm:px-6 text-center">
--                                        @if($s->is_placed)
--                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-700 border border-gray-200 inline-flex items-center gap-1">
--                                                <x-icon name="check" class="w-3.5 h-3.5 text-emerald-600" />
--                                                <span>{{ $s->placement_label }}</span>
--                                            </span>
--                                        @elseif($s->is_eligible)
--                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
--                                                <x-icon name="clock" class="w-3.5 h-3.5" />
--                                                <span>{{ $s->placement_label }}</span>
--                                            </span>
--                                        @else
--                                            <span class="text-xs text-muted-text font-medium">{{ $s->placement_label }}</span>
--                                        @endif
--                                    </td>
--                                </tr>
--                            @empty
-+                @if ($hasilPratinjau)
-+                    <div class="overflow-x-auto">
-+                        <table class="w-full divide-y divide-border-soft text-left text-sm">
-+                            <thead class="bg-soft text-darkgreen">
-                                 <tr>
--                                    <td colspan="6" class="py-12 text-center text-muted-text text-xs sm:text-sm">
--                                        <div class="flex flex-col items-center justify-center gap-2">
--                                            <x-icon name="inbox" class="w-8 h-8 text-muted-text/50" />
--                                            <span>Tidak ada siswa yang ditemukan untuk kriteria rombel atau status terpilih.</span>
--                                        </div>
--                                    </td>
-+                                    <th scope="col" class="px-4 py-3">Nama Siswa</th>
-+                                    <th scope="col" class="px-4 py-3">Rombel Asal</th>
-+                                    <th scope="col" class="px-4 py-3">Rombel Tujuan</th>
-+                                    <th scope="col" class="px-4 py-3">Status Penempatan</th>
-                                 </tr>
--                            @endforelse
--                        </tbody>
--                    </table>
--                </div>
--
--                <!-- Footer Konfirmasi & Eksekusi Transaksi -->
--                <div class="p-6 bg-soft/50 border-t border-border-soft flex flex-col md:flex-row md:items-center justify-between gap-4">
--                    <div class="flex items-start gap-3 max-w-xl">
--                        <input type="checkbox" name="konfirmasi" value="1" id="konfirmasi-checkbox" class="mt-0.5 rounded-md border-border-soft text-forest focus:ring-mint w-4 h-4 cursor-pointer shrink-0" required>
--                        <label for="konfirmasi-checkbox" class="text-xs text-darkgreen cursor-pointer font-medium leading-relaxed">
--                            <strong class="font-bold">Konfirmasi Eksekusi Kenaikan:</strong> Saya menyatakan bahwa pemetaan rombel di atas telah diverifikasi dan siap dieksekusi ke Tahun Ajaran {{ $taTujuan }}/{{ $taTujuan + 1 }}. Tindakan ini berjalan dalam 1 transaksi ACID penuh dan tidak menghapus riwayat tahun ajaran sebelumnya.
--                        </label>
-+                            </thead>
-+                            <tbody class="divide-y divide-border-soft">
-+                                @foreach ($hasilPratinjau as $siswa)
-+                                    <tr>
-+                                        <td class="px-4 py-3 font-semibold">{{ $siswa->nama }}</td>
-+                                        <td class="px-4 py-3">{{ $kelas->get($siswa->kelas_asal)?->nama ?? '—' }}</td>
-+                                        <td class="px-4 py-3">{{ $siswa->kelas_tujuan === null ? '—' : ($kelas->get($siswa->kelas_tujuan)?->nama ?? 'ID ' . $siswa->kelas_tujuan) }}</td>
-+                                        <td class="px-4 py-3">
-+                                            <span data-status="{{ $siswa->status_pratinjau }}" @class([
-+                                                'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold',
-+                                                'bg-emerald-50 text-emerald-800' => $siswa->status_pratinjau === 'SIAP',
-+                                                'bg-amber-50 text-amber-900' => $siswa->status_pratinjau !== 'SIAP',
-+                                            ])>{{ $statusLabels[$siswa->status_pratinjau] ?? $siswa->status_pratinjau }}</span>
-+                                        </td>
-+                                    </tr>
-+                                @endforeach
-+                            </tbody>
-+                        </table>
-                     </div>
- 
--                    <div class="flex items-center gap-3 shrink-0">
--                        <button type="submit" 
--                                id="btn-eksekusi"
--                                class="px-5 py-2.5 rounded-xl bg-forest hover:bg-forest/90 text-white text-xs sm:text-sm font-bold shadow-xs flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
--                            <x-icon name="arrow-right-circle" class="w-4 h-4" />
--                            <span>Eksekusi Kenaikan Terpilih</span>
--                        </button>
-+                    <div class="border-t border-border-soft p-5">
-+                        @if ($tokenPratinjau)
-+                            <button id="buka-konfirmasi-kenaikan" type="button" class="rounded-xl bg-forest px-4 py-2.5 text-sm font-semibold text-white hover:bg-forest/90">Eksekusi Kenaikan Kelas</button>
-+                            <p id="pemetaan-berubah" class="hidden text-sm text-amber-900" role="status">Pemetaan berubah. Jalankan pratinjau kembali sebelum melanjutkan.</p>
-+                            <dialog id="konfirmasi-kenaikan" aria-labelledby="judul-konfirmasi" class="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-border-soft bg-white p-6 shadow-xl backdrop:bg-black/50">
-+                                <form method="POST" action="{{ route('admin.akademik.kenaikan.commit') }}" class="space-y-4">
-+                                    @csrf
-+                                    <input type="hidden" name="token_pratinjau" value="{{ $tokenPratinjau }}">
-+                                    <h3 id="judul-konfirmasi" class="text-lg font-bold text-darkgreen">Konfirmasi Eksekusi Kenaikan</h3>
-+                                    <p class="text-sm text-muted-text">Tempatkan {{ count($hasilPratinjau) }} siswa ke rombel tujuan pada TA {{ $taTujuan }}/{{ $taTujuan + 1 }}.</p>
-+                                    <label class="flex items-start gap-3 text-sm text-darkgreen">
-+                                        <input type="checkbox" name="konfirmasi" value="1" required class="mt-0.5 rounded border-border-soft text-forest">
-+                                        <span>Saya sudah memeriksa pemetaan dan hasil pratinjau.</span>
-+                                    </label>
-+                                    <div class="flex flex-wrap justify-end gap-3">
-+                                        <button id="batal-konfirmasi-kenaikan" type="button" class="rounded-xl border border-border-soft px-4 py-2 text-sm font-semibold">Batal</button>
-+                                        <button type="submit" class="rounded-xl bg-forest px-4 py-2 text-sm font-semibold text-white">Simpan Penempatan</button>
-+                                    </div>
-+                                </form>
-+                            </dialog>
-+                        @else
-+                            <p class="text-sm text-amber-900">Eksekusi tersedia setelah semua siswa berstatus Siap. Tinjau pemetaan dan penempatan yang sudah ada.</p>
-+                        @endif
-                     </div>
--                </div>
--            </div>
--        </form>
-+                @else
-+                    <p class="p-5 text-sm text-muted-text">Belum ada siswa dengan keputusan naik pada periode ini.</p>
-+                @endif
-+            </section>
-+        @endif
- 
-+        @if ($lulusan->isNotEmpty())
-+            <details class="rounded-2xl border border-border-soft bg-white p-5 shadow-xs">
-+                <summary class="cursor-pointer text-sm font-semibold text-darkgreen">{{ $lulusan->count() }} siswa kelas 9 lulus</summary>
-+                <ul class="mt-3 divide-y divide-border-soft text-sm">
-+                    @foreach ($lulusan as $siswa)
-+                        <li class="flex flex-wrap justify-between gap-2 py-2">
-+                            <span>{{ $siswa->nama }} ({{ $siswa->rombel }})</span>
-+                            <span class="text-muted-text">Lulus, tidak ditempatkan</span>
-+                        </li>
-+                    @endforeach
-+                </ul>
-+            </details>
-+        @endif
-     </div>
- 
--    <!-- Script Interaksi UI -->
-     <script>
--        document.addEventListener('DOMContentLoaded', function () {
--            const checkAll = document.getElementById('check-all');
--            const studentCheckboxes = document.querySelectorAll('.student-checkbox');
--            const selectMassal = document.getElementById('select-rombel-massal');
--            const form = document.getElementById('formEksekusiKenaikan');
--            const btnEksekusi = document.getElementById('btn-eksekusi');
--            const konfirmasiCheckbox = document.getElementById('konfirmasi-checkbox');
--
--            // 1. Check All Checkboxes
--            if (checkAll) {
--                checkAll.addEventListener('change', function () {
--                    studentCheckboxes.forEach(cb => {
--                        cb.checked = checkAll.checked;
--                    });
--                });
--            }
-+        document.addEventListener('DOMContentLoaded', () => {
-+            const form = document.getElementById('form-pemetaan-kenaikan');
-+            if (!form) return;
- 
--            // 2. Terapkan Rombel Massal ke Siswa Terpilih
--            if (selectMassal) {
--                selectMassal.addEventListener('change', function () {
--                    const targetId = this.value;
--                    if (!targetId) return;
-+            const daftar = document.getElementById('daftar-pemetaan');
-+            const semester = document.getElementById('semester-asal');
-+            const tahunTujuan = document.getElementById('tahun-tujuan');
-+            const tambah = document.getElementById('tambah-pemetaan');
-+            const buka = document.getElementById('buka-konfirmasi-kenaikan');
-+            const modal = document.getElementById('konfirmasi-kenaikan');
- 
--                    let changedCount = 0;
--                    studentCheckboxes.forEach(cb => {
--                        if (cb.checked) {
--                            const row = cb.closest('tr');
--                            const targetSelect = row.querySelector('.target-select');
--                            if (targetSelect) {
--                                // Cek apakah option targetId ada
--                                const optionExists = Array.from(targetSelect.options).some(opt => opt.value === targetId);
--                                if (optionExists) {
--                                    targetSelect.value = targetId;
--                                    changedCount++;
--                                }
--                            }
--                        }
--                    });
-+            const perbaruiTujuan = (baris) => {
-+                const asal = baris.querySelector('[data-asal]');
-+                const tujuan = baris.querySelector('[data-tujuan]');
-+                const tingkat = Number(asal.selectedOptions[0]?.dataset.tingkat);
-+                for (const opsi of tujuan.options) {
-+                    if (!opsi.value) continue;
-+                    opsi.disabled = Number(opsi.dataset.tingkat) !== tingkat + 1;
-+                    opsi.hidden = opsi.disabled;
-+                }
-+                if (tujuan.selectedOptions[0]?.disabled) tujuan.value = '';
-+                tujuan.disabled = !asal.value;
-+            };
- 
--                    if (changedCount > 0) {
--                        alert(`Berhasil memperbarui rombel tujuan untuk ${changedCount} siswa terpilih.`);
--                    }
--                    this.value = '';
-+            const perbaruiBaris = () => {
-+                const baris = daftar.querySelectorAll('[data-baris-peta]');
-+                baris.forEach((item, indeks) => {
-+                    item.querySelector('[data-asal]').name = 'peta_kelas[' + indeks + '][kelas_asal]';
-+                    item.querySelector('[data-tujuan]').name = 'peta_kelas[' + indeks + '][kelas_tujuan]';
-+                    item.querySelector('[data-hapus]').disabled = baris.length === 1;
-+                    perbaruiTujuan(item);
-                 });
--            }
-+            };
- 
--            // 3. Konfirmasi sebelum submit
--            if (form) {
--                form.addEventListener('submit', function (e) {
--                    const checkedCount = Array.from(studentCheckboxes).filter(cb => cb.checked).length;
--                    if (checkedCount === 0) {
--                        e.preventDefault();
--                        alert('Pilih setidaknya satu siswa untuk ditempatkan.');
--                        return;
--                    }
-+            const batalkanPratinjau = () => {
-+                if (!buka) return;
-+                buka.hidden = true;
-+                document.getElementById('pemetaan-berubah').classList.remove('hidden');
-+            };
- 
--                    if (!konfirmasiCheckbox.checked) {
--                        e.preventDefault();
--                        alert('Silakan centang kotak konfirmasi sebelum melakukan eksekusi kenaikan.');
--                        konfirmasiCheckbox.focus();
--                        return;
--                    }
-+            form.addEventListener('change', (event) => {
-+                if (event.target === semester) tahunTujuan.value = Number(semester.value.slice(0, 4)) + 1;
-+                if (event.target.matches('[data-asal]')) perbaruiTujuan(event.target.closest('[data-baris-peta]'));
-+                batalkanPratinjau();
-+            });
- 
--                    const confirmAction = confirm(`Apakah Anda yakin ingin menempatkan ${checkedCount} siswa ke rombel tujuan pada Tahun Ajaran Baru?\n\nOperasi ini akan dicatat ke dalam basis data secara permanen.`);
--                    if (!confirmAction) {
--                        e.preventDefault();
--                    }
--                });
--            }
-+            tambah.addEventListener('click', () => {
-+                const baris = daftar.firstElementChild.cloneNode(true);
-+                baris.querySelectorAll('select').forEach((select) => select.value = '');
-+                daftar.append(baris);
-+                perbaruiBaris();
-+                batalkanPratinjau();
-+                baris.querySelector('[data-asal]').focus();
-+            });
++```powershell
++php artisan migrate --database=mysql --path=database/migrations/maintenance/2026_11_29_000001_update_kenaikan_kelas_procedures.php
++```
 +
-+            daftar.addEventListener('click', (event) => {
-+                const hapus = event.target.closest('[data-hapus]');
-+                if (!hapus) return;
-+                hapus.closest('[data-baris-peta]').remove();
-+                perbaruiBaris();
-+                batalkanPratinjau();
-+                tambah.focus();
-+            });
++Migrasi mengganti definisi `sp_kenaikan_kelas_pratinjau` dan `sp_kenaikan_kelas_commit`. Setelahnya, pastikan akun database admin dapat menjalankan kedua prosedur. Definisi lama dapat dipulihkan dari cadangan.
 +
-+            buka?.addEventListener('click', () => {
-+                modal.querySelector('[name=konfirmasi]').checked = false;
-+                modal.showModal();
-+            });
-+            document.getElementById('batal-konfirmasi-kenaikan')?.addEventListener('click', () => modal.close());
-+            perbaruiBaris();
-         });
-     </script>
- </x-layouts.admin>
-diff --git a/routes/web.php b/routes/web.php
-index d08bb6f..4d58eaa 100644
---- a/routes/web.php
-+++ b/routes/web.php
-@@ -498,7 +498,7 @@
-             Route::get('/kenaikan', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'index'])->name('kenaikan');
-             Route::post('/kenaikan/pratinjau', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'pratinjau'])->name('kenaikan.pratinjau');
-             Route::post('/kenaikan/commit', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'commit'])->name('kenaikan.commit');
--            Route::post('/kenaikan/eksekusi', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'eksekusi'])->name('kenaikan.eksekusi');
-+            Route::post('/kenaikan/eksekusi', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'commit'])->name('kenaikan.eksekusi');
++1. Buka **Akademik → Kenaikan Kelas** dan pilih semester genap. Tahun ajaran tujuan mengikuti tahun berikutnya.
++2. Pasangkan rombel asal tingkat 7 dengan tujuan tingkat 8 atau asal tingkat 8 dengan tujuan tingkat 9. Gunakan **Tambah Pemetaan** untuk setiap rombel lain.
++3. Klik **Jalankan Pratinjau**. Periksa status dan tujuan setiap siswa. Lengkapi pemetaan, perbaiki tujuan, atau tinjau penempatan yang sudah tercatat sebelum mengulang pratinjau.
++4. Setelah seluruh hasil berstatus **Siap**, klik **Eksekusi Kenaikan Kelas**, centang konfirmasi, lalu klik **Simpan Penempatan**.
++
+ ## Integrasi RBAC
  
-             Route::get('/absensi', [\App\Http\Controllers\Admin\AdminPemantauanAbsensiController::class, 'index'])->name('absensi');
-         });
+ Selalu gunakan `--database=mysql` untuk migration. Saat `SIAKAD_RBAC_ENABLED=true`, koneksi default aplikasi dialihkan menjadi `mysql_public` yang **tidak boleh punya DDL**. Akun `mysql_admin`, `mysql_guru`, `mysql_siswa`, `mysql_auth`, dan `mysql_public` adalah koneksi runtime; migration memakai koneksi `mysql` sebagai **schema/migration connection sementara**. Jangan menambahkan hak `CREATE/DROP/ALTER` kepada akun role tersebut.
 diff --git a/tests/Feature/AdminKenaikanKelasTest.php b/tests/Feature/AdminKenaikanKelasTest.php
-index 1f749e4..4460f6c 100644
+index 4460f6c..376da29 100644
 --- a/tests/Feature/AdminKenaikanKelasTest.php
 +++ b/tests/Feature/AdminKenaikanKelasTest.php
-@@ -7,17 +7,36 @@
+@@ -6,6 +6,7 @@
+ use App\Models\KelasSiswa;
  use App\Models\Siswa;
  use App\Models\User;
++use Illuminate\Database\QueryException;
  use Illuminate\Support\Facades\DB;
-+use Illuminate\Support\Str;
+ use Illuminate\Support\Str;
  use Tests\TestCase;
- 
- class AdminKenaikanKelasTest extends TestCase
- {
--    protected User $adminUser;
-+    private const TASM = '20832';
-+
-+    private const TA_ASAL = 2083;
-+
-+    private const TA_TUJUAN = 2084;
-+
-+    private User $admin;
-+
-+    private Kelas $kelas7;
-+
-+    private Kelas $kelas8;
-+
-+    private Kelas $kelas9;
-+
-+    private array $kelasIds = [];
-+
-+    private array $siswaIds = [];
-+
-+    private int $logTerakhir;
- 
-     protected function setUp(): void
-     {
-         parent::setUp();
- 
--        $this->adminUser = User::where('role', 'admin')->first()
-+        $this->admin = User::where('role', 'admin')->where('is_active', true)->first()
-             ?? User::create([
-                 'username' => 'admin_test_knk',
-                 'password' => bcrypt('password123'),
-@@ -26,112 +45,117 @@ protected function setUp(): void
-                 'wajib_ganti_password' => false,
-                 'is_admin_utama' => true,
-             ]);
-+
-+        $this->logTerakhir = (int) DB::table('siakad_log_aktivitas')->max('id');
-+        $this->kelas7 = $this->buatKelas(7);
-+        $this->kelas8 = $this->buatKelas(8);
-+        $this->kelas9 = $this->buatKelas(9);
-     }
- 
--    /**
--     * KNK-1, KNK-2, KNK-6: Admin dapat membuka halaman pratinjau kenaikan kelas.
--     */
--    public function test_admin_can_view_kenaikan_kelas_page(): void
-+    protected function tearDown(): void
-     {
--        $response = $this->actingAs($this->adminUser)
--            ->get(route('admin.akademik.kenaikan'));
--
--        $response->assertStatus(200);
--        $response->assertSee('Kenaikan Kelas');
--        $response->assertSee('t_naikkelas');
--        $response->assertSee('Pilih Rombel Asal');
--        $response->assertSee('Keputusan RKM');
--        $response->assertSee('Konfirmasi Eksekusi Kenaikan');
-+        DB::table('t_naikkelas')->whereIn('id_siswa', $this->siswaIds)->delete();
-+        KelasSiswa::whereIn('id_siswa', $this->siswaIds)->delete();
-+        Siswa::whereIn('id', $this->siswaIds)->delete();
-+        Kelas::whereIn('id', $this->kelasIds)->delete();
-+        DB::table('siakad_log_aktivitas')
-+            ->where('id', '>', $this->logTerakhir)
-+            ->where('user_id', $this->admin->id)
-+            ->where('aksi', 'KENAIKAN_KELAS')
-+            ->where('entity_id', self::TA_TUJUAN)
-+            ->delete();
-+
-+        parent::tearDown();
-     }
- 
--    /**
--     * KNK-9: Siswa kelas 9 yang lulus ditandai "Lulus, tidak ditempatkan".
--     */
--    public function test_siswa_kelas_9_lulus_tidak_ditempatkan(): void
-+    private function buatKelas(int $tingkat): Kelas
-     {
--        $response = $this->actingAs($this->adminUser)
--            ->get(route('admin.akademik.kenaikan', [
--                'tasm' => '20252',
--                'kelas_asal_id' => 13, // IX-1
--            ]));
--
--        $response->assertStatus(200);
--        $response->assertSee('Lulus, tidak ditempatkan');
--        $response->assertSee('Tidak Ditempatkan (Alumni)');
-+        $kelas = Kelas::create(['nama' => 'Rombel Uji ' . $tingkat . ' ' . Str::random(6), 'tingkat' => $tingkat]);
-+        $this->kelasIds[] = $kelas->id;
-+
-+        return $kelas;
-     }
- 
--    /**
--     * KNK-7 & Acceptance Criteria: Tidak ada penyimpanan otomatis sebelum konfirmasi admin.
--     */
--    public function test_eksekusi_requires_confirmation(): void
-+    private function buatSiswa(Kelas $kelas, string $nama, string $keputusan = 'Y'): Siswa
-     {
--        $response = $this->actingAs($this->adminUser)
--            ->post(route('admin.akademik.kenaikan.eksekusi'), [
--                'tasm_asal' => '20252',
--                'ta_tujuan' => 2026,
--                'siswa_ids' => [1],
--                'kelas_tujuan' => [1 => 6],
--                // Tanpa konfirmasi => 1
--            ]);
--
--        $response->assertSessionHasErrors('konfirmasi');
-+        $siswa = Siswa::create(['nama' => $nama, 'stat_data' => 'A']);
-+        $this->siswaIds[] = $siswa->id;
-+        $siswa->penempatanKelas()->create(['id_kelas' => $kelas->id, 'ta' => self::TA_ASAL]);
-+        DB::table('t_naikkelas')->insert([
-+            'id_siswa' => $siswa->id,
-+            'ta' => self::TASM,
-+            'naik' => $keputusan,
-+            'catatan_wali' => '',
-+        ]);
-+
-+        return $siswa;
-     }
- 
--    /**
--     * KNK-7, ARCHITECTURE 8.8: Eksekusi penempatan tersimpan dengan benar di t_kelas_siswa.
--     */
--    public function test_eksekusi_penempatan_tersimpan_di_t_kelas_siswa(): void
-+    private function payloadPratinjau(array $peta = []): array
-     {
--        DB::beginTransaction();
--
--        try {
--            // Buat mock data untuk pengujian transaksi
--            $dummySiswa = Siswa::create([
--                'nis' => '999998',
--                'nama' => 'Siswa Uji Kenaikan Kelas',
--                'stat_data' => 'A',
--            ]);
-+        return [
-+            'tasm_asal' => self::TASM,
-+            'ta_tujuan' => self::TA_TUJUAN,
-+            'peta_kelas' => $peta ?: [['kelas_asal' => $this->kelas7->id, 'kelas_tujuan' => $this->kelas8->id]],
-+        ];
-+    }
- 
--            DB::table('t_kelas_siswa')->insert([
--                'id_kelas' => 1, // VII-1
--                'id_siswa' => $dummySiswa->id,
--                'ta' => 2025,
--            ]);
-+    public function test_admin_can_view_kenaikan_kelas_page(): void
-+    {
-+        $this->actingAs($this->admin)->get(route('admin.akademik.kenaikan', ['tasm' => self::TASM]))
-+            ->assertOk()
-+            ->assertSee('Pemetaan Rombel Kenaikan Kelas')
-+            ->assertSee('t_naikkelas')
-+            ->assertSee('Pilih Rombel Asal')
-+            ->assertSee('Pilih Rombel Tujuan')
-+            ->assertDontSee('Konfirmasi Eksekusi Kenaikan');
-+    }
- 
--            DB::table('t_naikkelas')->insert([
--                'id_siswa' => $dummySiswa->id,
--                'ta' => '20252',
--                'naik' => 'Y',
--                'catatan_wali' => '',
--            ]);
-+    public function test_siswa_kelas_9_lulus_tidak_ditempatkan(): void
-+    {
-+        $lulusan = $this->buatSiswa($this->kelas9, 'Siswa Uji Lulus');
- 
--            $response = $this->actingAs($this->adminUser)
--                ->post(route('admin.akademik.kenaikan.eksekusi'), [
--                    'tasm_asal' => '20252',
--                    'ta_tujuan' => 2026,
--                    'konfirmasi' => 1,
--                    'siswa_ids' => [$dummySiswa->id],
--                    'kelas_tujuan' => [$dummySiswa->id => 6], // VIII-1
--                ]);
--
--            $response->assertRedirect();
--            $response->assertSessionHas('success');
--
--            // Verifikasi penempatan tersimpan di t_kelas_siswa
--            $this->assertDatabaseHas('t_kelas_siswa', [
--                'id_siswa' => $dummySiswa->id,
--                'id_kelas' => 6,
--                'ta' => 2026,
--            ]);
-+        $this->actingAs($this->admin)->get(route('admin.akademik.kenaikan', ['tasm' => self::TASM]))
-+            ->assertOk()
-+            ->assertSee($lulusan->nama)
-+            ->assertSee('Lulus, tidak ditempatkan');
-+    }
- 
--            // Verifikasi log aktivitas tercatat
--            $this->assertDatabaseHas('siakad_log_aktivitas', [
--                'aksi' => 'KENAIKAN_KELAS',
--                'entity_type' => 't_kelas_siswa',
--            ]);
-+    public function test_eksekusi_requires_confirmation(): void
-+    {
-+        $siswa = $this->buatSiswa($this->kelas7, 'Siswa Uji Konfirmasi');
-+        $preview = $this->actingAs($this->admin)
-+            ->post(route('admin.akademik.kenaikan.pratinjau'), $this->payloadPratinjau())
-+            ->assertOk();
-+
-+        $this->post(route('admin.akademik.kenaikan.commit'), [
-+            'token_pratinjau' => $preview->viewData('tokenPratinjau'),
-+        ])->assertSessionHasErrors('konfirmasi');
-+        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
-+    }
- 
--        } finally {
--            DB::rollBack();
--        }
-+    public function test_eksekusi_penempatan_tersimpan_di_t_kelas_siswa(): void
-+    {
-+        $siswa = $this->buatSiswa($this->kelas7, 'Siswa Uji Naik');
-+        $lulusan = $this->buatSiswa($this->kelas9, 'Siswa Uji Kelas Akhir');
-+        $preview = $this->actingAs($this->admin)
-+            ->post(route('admin.akademik.kenaikan.pratinjau'), $this->payloadPratinjau())
-+            ->assertOk()
-+            ->assertSee('Hasil Pratinjau')
-+            ->assertSee('data-status="SIAP"', false)
-+            ->assertSee('Konfirmasi Eksekusi Kenaikan');
-+
-+        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
+@@ -157,5 +158,109 @@ public function test_eksekusi_penempatan_tersimpan_di_t_kelas_siswa(): void
+         $this->assertDatabaseHas('t_kelas_siswa', ['id_siswa' => $siswa->id, 'id_kelas' => $this->kelas7->id, 'ta' => self::TA_ASAL]);
+         $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $lulusan->id, 'ta' => self::TA_TUJUAN]);
+         $this->assertDatabaseHas('siakad_log_aktivitas', ['aksi' => 'KENAIKAN_KELAS', 'entity_type' => 't_kelas_siswa']);
 +
 +        $this->post(route('admin.akademik.kenaikan.commit'), [
 +            'token_pratinjau' => $preview->viewData('tokenPratinjau'),
 +            'konfirmasi' => 1,
-+        ])->assertRedirect(route('admin.akademik.kenaikan', ['tasm' => self::TASM]))
-+            ->assertSessionHas('success');
++        ])->assertSessionHas('error', 'Pratinjau tidak berlaku. Jalankan pratinjau kembali.');
++        $this->assertSame(1, KelasSiswa::where('id_siswa', $siswa->id)->where('ta', self::TA_TUJUAN)->count());
++    }
 +
-+        $this->assertDatabaseHas('t_kelas_siswa', ['id_siswa' => $siswa->id, 'id_kelas' => $this->kelas8->id, 'ta' => self::TA_TUJUAN]);
-+        $this->assertDatabaseHas('t_kelas_siswa', ['id_siswa' => $siswa->id, 'id_kelas' => $this->kelas7->id, 'ta' => self::TA_ASAL]);
-+        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $lulusan->id, 'ta' => self::TA_TUJUAN]);
-+        $this->assertDatabaseHas('siakad_log_aktivitas', ['aksi' => 'KENAIKAN_KELAS', 'entity_type' => 't_kelas_siswa']);
++    public function test_pratinjau_melaporkan_keempat_status_dari_prosedur(): void
++    {
++        $kelasBelumDipetakan = $this->buatKelas(7);
++        $kelasTujuanHilang = $this->buatKelas(7);
++        $siap = $this->buatSiswa($this->kelas7, 'Siswa Uji Siap');
++        $belum = $this->buatSiswa($kelasBelumDipetakan, 'Siswa Uji Belum Dipetakan');
++        $tujuanHilang = $this->buatSiswa($kelasTujuanHilang, 'Siswa Uji Tujuan Hilang');
++        $sudah = $this->buatSiswa($this->kelas8, 'Siswa Uji Sudah Ditempatkan');
++        $sudah->penempatanKelas()->create(['id_kelas' => $this->kelas9->id, 'ta' => self::TA_TUJUAN]);
++        $tinggal = $this->buatSiswa($this->kelas7, 'Siswa Uji Tinggal Kelas', 'N');
++
++        $response = $this->actingAs($this->admin)
++            ->post(route('admin.akademik.kenaikan.pratinjau'), $this->payloadPratinjau([
++                ['kelas_asal' => $this->kelas7->id, 'kelas_tujuan' => $this->kelas8->id],
++                ['kelas_asal' => $kelasTujuanHilang->id, 'kelas_tujuan' => 2147483647],
++                ['kelas_asal' => $this->kelas8->id, 'kelas_tujuan' => $this->kelas9->id],
++            ]))->assertOk()
++            ->assertDontSee('Eksekusi Kenaikan Kelas')
++            ->assertSessionMissing('kenaikan.pratinjau');
++
++        $status = collect($response->viewData('hasilPratinjau'))->pluck('status_pratinjau', 'id_siswa');
++        foreach ([
++            $siap->id => 'SIAP',
++            $belum->id => 'BELUM_DIPETAKAN',
++            $tujuanHilang->id => 'KELAS_TUJUAN_TIDAK_ADA',
++            $sudah->id => 'SUDAH_DITEMPATKAN',
++        ] as $idSiswa => $hasil) {
++            $this->assertSame($hasil, $status[$idSiswa]);
++            $response->assertSee('data-status="' . $hasil . '"', false);
++        }
++        $this->assertFalse($status->has($tinggal->id));
++    }
++
++    public function test_pratinjau_menampilkan_pesan_sqlstate_untuk_kelas_asal_duplikat(): void
++    {
++        $siswa = $this->buatSiswa($this->kelas7, 'Siswa Uji Peta Ganda');
++        $peta = ['kelas_asal' => $this->kelas7->id, 'kelas_tujuan' => $this->kelas8->id];
++
++        $this->actingAs($this->admin)
++            ->post(route('admin.akademik.kenaikan.pratinjau'), $this->payloadPratinjau([$peta, $peta]))
++            ->assertRedirect(route('admin.akademik.kenaikan', ['tasm' => self::TASM]))
++            ->assertSessionHas('error', 'Ada kelas asal berulang dalam JSON peta')
++            ->assertSessionMissing('kenaikan.pratinjau');
++
++        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
++    }
++
++    public function test_pratinjau_memvalidasi_semester_tahun_dan_tingkat_tujuan(): void
++    {
++        $this->actingAs($this->admin);
++        $route = route('admin.akademik.kenaikan.pratinjau');
++
++        $this->post($route, array_replace($this->payloadPratinjau(), ['tasm_asal' => '20831']))
++            ->assertSessionHasErrors('tasm_asal');
++        $this->post($route, array_replace($this->payloadPratinjau(), ['ta_tujuan' => self::TA_TUJUAN + 1]))
++            ->assertSessionHasErrors('ta_tujuan');
++        $this->post($route, $this->payloadPratinjau([['kelas_asal' => $this->kelas7->id, 'kelas_tujuan' => $this->kelas9->id]]))
++            ->assertSessionHasErrors('peta_kelas');
++    }
++
++    public function test_commit_menolak_pratinjau_yang_datanya_sudah_berubah(): void
++    {
++        $siswa = $this->buatSiswa($this->kelas7, 'Siswa Uji Perubahan Setelah Pratinjau');
++        $preview = $this->actingAs($this->admin)
++            ->post(route('admin.akademik.kenaikan.pratinjau'), $this->payloadPratinjau())
++            ->assertOk();
++
++        $siswaBaru = $this->buatSiswa($this->kelas7, 'Siswa Uji Ditambahkan Setelah Pratinjau');
++        $this->post(route('admin.akademik.kenaikan.commit'), [
++            'token_pratinjau' => $preview->viewData('tokenPratinjau'),
++            'konfirmasi' => 1,
++        ])->assertSessionHas('error', 'Data penempatan berubah. Periksa hasil pratinjau terbaru sebelum melanjutkan.');
++
++        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
++        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswaBaru->id, 'ta' => self::TA_TUJUAN]);
++    }
++
++    public function test_prosedur_commit_menolak_seluruh_batch_jika_satu_siswa_sudah_ditempatkan(): void
++    {
++        $siswa = $this->buatSiswa($this->kelas7, 'Siswa Uji Penempatan Atomik');
++        $sudah = $this->buatSiswa($this->kelas7, 'Siswa Uji Penempatan Bentrok');
++        $sudah->penempatanKelas()->create(['id_kelas' => $this->kelas8->id, 'ta' => self::TA_TUJUAN]);
++        $peta = json_encode($this->payloadPratinjau()['peta_kelas'], JSON_THROW_ON_ERROR);
++
++        try {
++            DB::statement('CALL sp_kenaikan_kelas_commit(?, ?, ?, ?)', [self::TASM, self::TA_TUJUAN, $peta, 1]);
++            $this->fail('Prosedur seharusnya menolak batch karena ada penempatan pada tahun tujuan.');
++        } catch (QueryException $e) {
++            $this->assertSame('45000', $e->errorInfo[0]);
++            $this->assertSame('Ada siswa belum dipetakan, tujuan tidak ada, atau sudah ditempatkan', $e->errorInfo[2]);
++        }
++
++        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
++        $this->assertSame(1, KelasSiswa::where('id_siswa', $sudah->id)->where('ta', self::TA_TUJUAN)->count());
++        $lock = DB::selectOne('SELECT IS_FREE_LOCK(?) AS bebas', ['siakad:penempatan:' . self::TA_TUJUAN]);
++        $this->assertSame(1, (int) $lock->bebas);
      }
  }
+diff --git a/tests/Unit/KenaikanKelasPratinjauTest.php b/tests/Unit/KenaikanKelasPratinjauTest.php
+new file mode 100644
+index 0000000..7d814eb
+--- /dev/null
++++ b/tests/Unit/KenaikanKelasPratinjauTest.php
+@@ -0,0 +1,45 @@
++<?php
++
++namespace Tests\Unit;
++
++use App\Support\KenaikanKelasPratinjau;
++use PHPUnit\Framework\TestCase;
++
++class KenaikanKelasPratinjauTest extends TestCase
++{
++    public function test_eksekusi_memerlukan_pratinjau_non_kosong_dan_semua_siswa_siap(): void
++    {
++        $siap = $this->baris(1, 10, 20);
++
++        $this->assertFalse((new KenaikanKelasPratinjau([]))->siap());
++        $this->assertTrue((new KenaikanKelasPratinjau([$siap]))->siap());
++
++        foreach (['BELUM_DIPETAKAN', 'KELAS_TUJUAN_TIDAK_ADA', 'SUDAH_DITEMPATKAN'] as $status) {
++            $this->assertFalse((new KenaikanKelasPratinjau([$siap, $this->baris(2, 10, null, $status)]))->siap());
++        }
++    }
++
++    public function test_fingerprint_melacak_peserta_tujuan_dan_status_tanpa_dipengaruhi_urutan(): void
++    {
++        $pertama = $this->baris(1, 10, 20);
++        $kedua = $this->baris(2, 11, 21);
++        $fingerprint = (new KenaikanKelasPratinjau([$pertama, $kedua]))->fingerprint();
++
++        $this->assertSame($fingerprint, (new KenaikanKelasPratinjau([$kedua, $pertama]))->fingerprint());
++        $this->assertNotSame($fingerprint, (new KenaikanKelasPratinjau([$pertama]))->fingerprint());
++        $this->assertNotSame($fingerprint, (new KenaikanKelasPratinjau([$pertama, $this->baris(2, 11, 22)]))->fingerprint());
++        $this->assertNotSame($fingerprint, (new KenaikanKelasPratinjau([
++            $pertama, $this->baris(2, 11, 21, 'SUDAH_DITEMPATKAN'),
++        ]))->fingerprint());
++    }
++
++    private function baris(int $siswa, int $asal, ?int $tujuan, string $status = 'SIAP'): object
++    {
++        return (object) [
++            'id_siswa' => $siswa,
++            'kelas_asal' => $asal,
++            'kelas_tujuan' => $tujuan,
++            'status_pratinjau' => $status,
++        ];
++    }
++}

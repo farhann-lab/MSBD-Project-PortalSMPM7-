@@ -6,6 +6,7 @@ use App\Models\Kelas;
 use App\Models\KelasSiswa;
 use App\Models\Siswa;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -157,5 +158,109 @@ class AdminKenaikanKelasTest extends TestCase
         $this->assertDatabaseHas('t_kelas_siswa', ['id_siswa' => $siswa->id, 'id_kelas' => $this->kelas7->id, 'ta' => self::TA_ASAL]);
         $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $lulusan->id, 'ta' => self::TA_TUJUAN]);
         $this->assertDatabaseHas('siakad_log_aktivitas', ['aksi' => 'KENAIKAN_KELAS', 'entity_type' => 't_kelas_siswa']);
+
+        $this->post(route('admin.akademik.kenaikan.commit'), [
+            'token_pratinjau' => $preview->viewData('tokenPratinjau'),
+            'konfirmasi' => 1,
+        ])->assertSessionHas('error', 'Pratinjau tidak berlaku. Jalankan pratinjau kembali.');
+        $this->assertSame(1, KelasSiswa::where('id_siswa', $siswa->id)->where('ta', self::TA_TUJUAN)->count());
+    }
+
+    public function test_pratinjau_melaporkan_keempat_status_dari_prosedur(): void
+    {
+        $kelasBelumDipetakan = $this->buatKelas(7);
+        $kelasTujuanHilang = $this->buatKelas(7);
+        $siap = $this->buatSiswa($this->kelas7, 'Siswa Uji Siap');
+        $belum = $this->buatSiswa($kelasBelumDipetakan, 'Siswa Uji Belum Dipetakan');
+        $tujuanHilang = $this->buatSiswa($kelasTujuanHilang, 'Siswa Uji Tujuan Hilang');
+        $sudah = $this->buatSiswa($this->kelas8, 'Siswa Uji Sudah Ditempatkan');
+        $sudah->penempatanKelas()->create(['id_kelas' => $this->kelas9->id, 'ta' => self::TA_TUJUAN]);
+        $tinggal = $this->buatSiswa($this->kelas7, 'Siswa Uji Tinggal Kelas', 'N');
+
+        $response = $this->actingAs($this->admin)
+            ->post(route('admin.akademik.kenaikan.pratinjau'), $this->payloadPratinjau([
+                ['kelas_asal' => $this->kelas7->id, 'kelas_tujuan' => $this->kelas8->id],
+                ['kelas_asal' => $kelasTujuanHilang->id, 'kelas_tujuan' => 2147483647],
+                ['kelas_asal' => $this->kelas8->id, 'kelas_tujuan' => $this->kelas9->id],
+            ]))->assertOk()
+            ->assertDontSee('Eksekusi Kenaikan Kelas')
+            ->assertSessionMissing('kenaikan.pratinjau');
+
+        $status = collect($response->viewData('hasilPratinjau'))->pluck('status_pratinjau', 'id_siswa');
+        foreach ([
+            $siap->id => 'SIAP',
+            $belum->id => 'BELUM_DIPETAKAN',
+            $tujuanHilang->id => 'KELAS_TUJUAN_TIDAK_ADA',
+            $sudah->id => 'SUDAH_DITEMPATKAN',
+        ] as $idSiswa => $hasil) {
+            $this->assertSame($hasil, $status[$idSiswa]);
+            $response->assertSee('data-status="' . $hasil . '"', false);
+        }
+        $this->assertFalse($status->has($tinggal->id));
+    }
+
+    public function test_pratinjau_menampilkan_pesan_sqlstate_untuk_kelas_asal_duplikat(): void
+    {
+        $siswa = $this->buatSiswa($this->kelas7, 'Siswa Uji Peta Ganda');
+        $peta = ['kelas_asal' => $this->kelas7->id, 'kelas_tujuan' => $this->kelas8->id];
+
+        $this->actingAs($this->admin)
+            ->post(route('admin.akademik.kenaikan.pratinjau'), $this->payloadPratinjau([$peta, $peta]))
+            ->assertRedirect(route('admin.akademik.kenaikan', ['tasm' => self::TASM]))
+            ->assertSessionHas('error', 'Ada kelas asal berulang dalam JSON peta')
+            ->assertSessionMissing('kenaikan.pratinjau');
+
+        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
+    }
+
+    public function test_pratinjau_memvalidasi_semester_tahun_dan_tingkat_tujuan(): void
+    {
+        $this->actingAs($this->admin);
+        $route = route('admin.akademik.kenaikan.pratinjau');
+
+        $this->post($route, array_replace($this->payloadPratinjau(), ['tasm_asal' => '20831']))
+            ->assertSessionHasErrors('tasm_asal');
+        $this->post($route, array_replace($this->payloadPratinjau(), ['ta_tujuan' => self::TA_TUJUAN + 1]))
+            ->assertSessionHasErrors('ta_tujuan');
+        $this->post($route, $this->payloadPratinjau([['kelas_asal' => $this->kelas7->id, 'kelas_tujuan' => $this->kelas9->id]]))
+            ->assertSessionHasErrors('peta_kelas');
+    }
+
+    public function test_commit_menolak_pratinjau_yang_datanya_sudah_berubah(): void
+    {
+        $siswa = $this->buatSiswa($this->kelas7, 'Siswa Uji Perubahan Setelah Pratinjau');
+        $preview = $this->actingAs($this->admin)
+            ->post(route('admin.akademik.kenaikan.pratinjau'), $this->payloadPratinjau())
+            ->assertOk();
+
+        $siswaBaru = $this->buatSiswa($this->kelas7, 'Siswa Uji Ditambahkan Setelah Pratinjau');
+        $this->post(route('admin.akademik.kenaikan.commit'), [
+            'token_pratinjau' => $preview->viewData('tokenPratinjau'),
+            'konfirmasi' => 1,
+        ])->assertSessionHas('error', 'Data penempatan berubah. Periksa hasil pratinjau terbaru sebelum melanjutkan.');
+
+        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
+        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswaBaru->id, 'ta' => self::TA_TUJUAN]);
+    }
+
+    public function test_prosedur_commit_menolak_seluruh_batch_jika_satu_siswa_sudah_ditempatkan(): void
+    {
+        $siswa = $this->buatSiswa($this->kelas7, 'Siswa Uji Penempatan Atomik');
+        $sudah = $this->buatSiswa($this->kelas7, 'Siswa Uji Penempatan Bentrok');
+        $sudah->penempatanKelas()->create(['id_kelas' => $this->kelas8->id, 'ta' => self::TA_TUJUAN]);
+        $peta = json_encode($this->payloadPratinjau()['peta_kelas'], JSON_THROW_ON_ERROR);
+
+        try {
+            DB::statement('CALL sp_kenaikan_kelas_commit(?, ?, ?, ?)', [self::TASM, self::TA_TUJUAN, $peta, 1]);
+            $this->fail('Prosedur seharusnya menolak batch karena ada penempatan pada tahun tujuan.');
+        } catch (QueryException $e) {
+            $this->assertSame('45000', $e->errorInfo[0]);
+            $this->assertSame('Ada siswa belum dipetakan, tujuan tidak ada, atau sudah ditempatkan', $e->errorInfo[2]);
+        }
+
+        $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
+        $this->assertSame(1, KelasSiswa::where('id_siswa', $sudah->id)->where('ta', self::TA_TUJUAN)->count());
+        $lock = DB::selectOne('SELECT IS_FREE_LOCK(?) AS bebas', ['siakad:penempatan:' . self::TA_TUJUAN]);
+        $this->assertSame(1, (int) $lock->bebas);
     }
 }

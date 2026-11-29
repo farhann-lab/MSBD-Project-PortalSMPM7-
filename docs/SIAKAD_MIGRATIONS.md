@@ -63,6 +63,23 @@ php artisan migrate --database=mysql --path=database/migrations/optional_db_obje
 
 Urutan: 2 FUNCTION, 25 STORED PROCEDURE, 15 TRIGGER, 16 VIEW. Objek yang sudah ada **tidak ditimpa**, termasuk trigger atau VIEW dengan definer lama. Definer `root@localhost` dari dump **dihapus** saat membuat VIEW/TRIGGER baru; objek baru menggunakan akun pembuat schema. **Jangan gunakan akun root web-app sebagai definer di produksi.**
 
+## Kenaikan kelas pada database yang sudah terpasang
+
+Kedua prosedur kenaikan kelas memakai keputusan terbaru di RKM. Sumber penempatan dibatasi ke tingkat 7 dan 8. Tujuan harus setingkat lebih tinggi.
+
+Untuk database MySQL yang masih memakai definisi lama, cadangkan definisi kedua prosedur dan periksa hak `EXECUTE` sebelum menerapkan pembaruan. Jalankan perintah berikut pada database uji atau DEV yang memiliki tabel RKM dan fungsi `fn_ta_dari_tasm`.
+
+```powershell
+php artisan migrate --database=mysql --path=database/migrations/maintenance/2026_11_29_000001_update_kenaikan_kelas_procedures.php
+```
+
+Migrasi mengganti definisi `sp_kenaikan_kelas_pratinjau` dan `sp_kenaikan_kelas_commit`. Setelahnya, pastikan akun database admin dapat menjalankan kedua prosedur. Definisi lama dapat dipulihkan dari cadangan.
+
+1. Buka **Akademik → Kenaikan Kelas** dan pilih semester genap. Tahun ajaran tujuan mengikuti tahun berikutnya.
+2. Pasangkan rombel asal tingkat 7 dengan tujuan tingkat 8 atau asal tingkat 8 dengan tujuan tingkat 9. Gunakan **Tambah Pemetaan** untuk setiap rombel lain.
+3. Klik **Jalankan Pratinjau**. Periksa status dan tujuan setiap siswa. Lengkapi pemetaan, perbaiki tujuan, atau tinjau penempatan yang sudah tercatat sebelum mengulang pratinjau.
+4. Setelah seluruh hasil berstatus **Siap**, klik **Eksekusi Kenaikan Kelas**, centang konfirmasi, lalu klik **Simpan Penempatan**.
+
 ## Integrasi RBAC
 
 Selalu gunakan `--database=mysql` untuk migration. Saat `SIAKAD_RBAC_ENABLED=true`, koneksi default aplikasi dialihkan menjadi `mysql_public` yang **tidak boleh punya DDL**. Akun `mysql_admin`, `mysql_guru`, `mysql_siswa`, `mysql_auth`, dan `mysql_public` adalah koneksi runtime; migration memakai koneksi `mysql` sebagai **schema/migration connection sementara**. Jangan menambahkan hak `CREATE/DROP/ALTER` kepada akun role tersebut.

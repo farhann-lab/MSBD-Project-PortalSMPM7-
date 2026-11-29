@@ -572,16 +572,25 @@ Route::middleware(['auth'])->group(function () {
                 })->name('jadwal');
 
                 Route::get('/materi', [\App\Http\Controllers\SiswaMateriController::class, 'index'])->name('materi');
+
+
                 Route::get('/absensi', [\App\Http\Controllers\SiswaAbsensiController::class, 'index'])->name('absensi');
-                Route::get('/profil', [SiswaProfilController::class, 'index'])->name('profil');
+
+                Route::get('/profil', [\App\Http\Controllers\UserProfileController::class, 'profileSiswa'])->name('profil');
                 Route::post('/profil/password', [\App\Http\Controllers\UserProfileController::class, 'updatePassword'])->name('profil.password');
             });
 
+
+            //     Route::get('/absensi', [\App\Http\Controllers\SiswaAbsensiController::class, 'index'])->name('absensi');
+            //     Route::get('/profil', [SiswaProfilController::class, 'index'])->name('profil');
+            //     Route::post('/profil/password', [\App\Http\Controllers\UserProfileController::class, 'updatePassword'])->name('profil.password');
+            // });
+
+
             Route::get('/siswa-panel', [\App\Http\Controllers\SiswaDashboardController::class, 'index'])->name('dashboard.siswa');
+
+            // Route Unduh Materi Terproteksi (Otorisasi Guru Pemilik & Siswa Kelas Target)
+            Route::get('/materi/{id}/download', [\App\Http\Controllers\SiswaMateriController::class, 'download'])->name('materi.download');
         });
-
-        // Route Unduh Materi Terproteksi (Otorisasi Guru Pemilik & Siswa Kelas Target)
-        Route::get('/materi/{id}/download', [\App\Http\Controllers\SiswaMateriController::class, 'download'])->name('materi.download');
-
     });
 });

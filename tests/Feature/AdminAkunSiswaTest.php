@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Kelas;
+use App\Models\KelasSiswa;
 use App\Models\Siswa;
+use App\Models\Tahun;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -32,10 +35,21 @@ class AdminAkunSiswaTest extends TestCase
     {
         // Bersihkan data dummy khusus pengujian
         User::where('username', 'like', '9999%')->delete();
+        KelasSiswa::whereIn('id_siswa', Siswa::where('nis', 'like', '9999%')->select('id'))->delete();
         Siswa::where('nis', 'like', '9999%')->delete();
         User::where('username', 'test_admin_akun_siswa')->delete();
 
         parent::tearDown();
+    }
+
+    private function tempatkanSiswaAktif(Siswa ...$daftarSiswa): void
+    {
+        $kelas = Kelas::firstOrFail();
+        $ta = Tahun::getTaAktif();
+
+        foreach ($daftarSiswa as $siswa) {
+            $siswa->penempatanKelas()->create(['id_kelas' => $kelas->id, 'ta' => $ta]);
+        }
     }
 
     /**
@@ -70,6 +84,13 @@ class AdminAkunSiswaTest extends TestCase
             'stat_data'      => 'A',
             'diterima_kelas' => 'VII-1',
         ]);
+        $this->tempatkanSiswaAktif($siswa1, $siswa2);
+
+        $siswaTanpaRombel = Siswa::create([
+            'nis' => '99998',
+            'nama' => 'Siswa Test Tanpa Rombel',
+            'stat_data' => 'A',
+        ]);
 
         $response = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));
 
@@ -77,6 +98,13 @@ class AdminAkunSiswaTest extends TestCase
         $response->assertJson([
             'success' => true,
         ]);
+        $siswaDilewati = collect($response->json('dilewati'))->firstWhere('id_siswa', $siswaTanpaRombel->id);
+        $this->assertSame('Siswa belum ditempatkan pada tahun ajaran aktif.', $siswaDilewati['keterangan'] ?? null);
+        $this->assertDatabaseMissing('siakad_users', ['id_siswa' => $siswaTanpaRombel->id]);
+
+        $dataSiswa1 = collect($response->json('data'))->firstWhere('id_siswa', $siswa1->id);
+        $this->assertNotNull($dataSiswa1);
+        $this->assertTrue(Hash::check($dataSiswa1['password_sementara'], User::where('id_siswa', $siswa1->id)->value('password')));
 
         // Verifikasi akun siswa 1
         $this->assertDatabaseHas('siakad_users', [
@@ -109,6 +137,7 @@ class AdminAkunSiswaTest extends TestCase
             'stat_data'      => 'A',
             'diterima_kelas' => 'VII-2',
         ]);
+        $this->tempatkanSiswaAktif($siswa1);
 
         // Jalankan batch pertama
         $responseFirst = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));
@@ -124,6 +153,7 @@ class AdminAkunSiswaTest extends TestCase
             'stat_data'      => 'A',
             'diterima_kelas' => 'VII-2',
         ]);
+        $this->tempatkanSiswaAktif($siswa2);
 
         // Jalankan batch kedua: siswa1 harus dilewati dengan keterangan, siswa2 berhasil dibuat
         $responseSecond = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));

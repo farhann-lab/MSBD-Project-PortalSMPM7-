@@ -410,7 +410,7 @@
                 </div>
                 <div>
                     <h3 class="text-base font-bold text-darkgreen">Generate Akun Siswa Massal</h3>
-                    <p class="text-xs text-muted-text mt-0.5">Buat akun login siswa secara otomatis untuk seluruh siswa aktif yang belum memiliki akun.</p>
+                    <p class="text-xs text-muted-text mt-0.5">Buat akun login untuk siswa aktif yang sudah ditempatkan pada tahun ajaran aktif dan belum memiliki akun.</p>
                 </div>
             </div>
 

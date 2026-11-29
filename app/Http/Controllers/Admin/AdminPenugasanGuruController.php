@@ -146,7 +146,7 @@ class AdminPenugasanGuruController extends Controller
         $tasmTujuan = $validated['tasm_tujuan'];
 
         try {
-            DB::statement('CALL sp_salin_penugasan_guru(?, ?)', [$tasmAsal, $tasmTujuan]);
+            DB::statement('CALL sp_salin_penugasan(?, ?)', [$tasmAsal, $tasmTujuan]);
         } catch (\Throwable $e) {
             // Fallback manual transaksi Eloquent jika SP error / butuh idempotensi
             $asalList = GuruMapel::where('tasm', $tasmAsal)->get();

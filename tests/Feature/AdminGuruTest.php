@@ -232,10 +232,7 @@ class AdminGuruTest extends TestCase
         $response->assertDontSee('Guru Unit Test Nonaktif Direktori');
     }
 
-    /**
-     * Test soft-delete (destroy) mengubah stat_data = M dan is_active = 0.
-     */
-    public function test_admin_can_soft_delete_guru(): void
+    public function test_admin_can_review_guru_deactivation_and_see_database_guard(): void
     {
         $guru = Guru::create([
             'nama'      => 'Guru Unit Test Soft Delete',
@@ -255,13 +252,17 @@ class AdminGuruTest extends TestCase
             'is_admin_utama'       => false,
         ]);
 
-        $response = $this->actingAs($this->admin)->delete(route('admin.master.guru.destroy', $guru));
-        $response->assertRedirect(route('admin.master.guru.index'));
+        $preview = route('admin.master.guru.tinjau-nonaktif', $guru);
+        $this->actingAs($this->admin)->get($preview)
+            ->assertOk()
+            ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Akun login'] === 1)
+            ->assertSee($guru->nama);
 
-        $guru->refresh();
-        $user->refresh();
+        $this->from($preview)->delete(route('admin.master.guru.destroy', $guru))
+            ->assertRedirect($preview)
+            ->assertSessionHas('error', 'DIBLOKIR TBD-38: arti status nonaktif guru RKM belum dikonfirmasi');
 
-        $this->assertEquals('M', $guru->stat_data);
-        $this->assertFalse((bool) $user->is_active);
+        $this->assertSame('A', $guru->refresh()->stat_data);
+        $this->assertTrue((bool) $user->refresh()->is_active);
     }
 }

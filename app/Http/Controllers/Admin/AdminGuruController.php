@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Guru;
 use App\Models\User;
+use App\Support\RoleDatabase;
+use App\Support\StoredProcedureError;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Support\RoleDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -204,24 +206,42 @@ class AdminGuruController extends Controller
             ->with('success', "Status guru '{$guru->nama}' berhasil diubah menjadi {$label}.");
     }
 
-    /**
-     * Soft-deactivate data guru (ubah stat_data menjadi 'M' / Mutasi/Keluar).
-     * DILARANG melakukan hard delete fisik demi integritas data akademik RKM.
-     */
+    public function tinjauNonaktif(Guru $guru): View|RedirectResponse
+    {
+        try {
+            $dampak = DB::connection(RoleDatabase::admin())
+                ->selectOne('CALL sp_tinjau_nonaktif_guru(?)', [$guru->id], false);
+        } catch (QueryException $e) {
+            return redirect()->route('admin.master.guru.index')
+                ->with('error', StoredProcedureError::message($e, 'Dampak penonaktifan guru gagal dimuat.'));
+        }
+
+        abort_if($dampak === null, 404);
+
+        return view('pages.admin.master.tinjau-nonaktif', [
+            'jenis' => 'guru',
+            'nama' => $dampak->nama,
+            'dampak' => [
+                'Penugasan mengajar' => $dampak->jumlah_penugasan,
+                'Penetapan wali kelas' => $dampak->jumlah_wali,
+                'Akun login' => $dampak->jumlah_akun,
+                'Materi' => $dampak->jumlah_materi,
+            ],
+            'urlNonaktif' => route('admin.master.guru.destroy', $guru),
+            'urlKembali' => route('admin.master.guru.index'),
+        ]);
+    }
+
     public function destroy(Guru $guru): RedirectResponse
     {
-        // Ubah status guru menjadi 'M' (Mutasi / Nonaktif Tetap)
-        DB::connection(RoleDatabase::admin())->transaction(function () use ($guru) {
-            $guru->stat_data = 'M';
-            $guru->save();
-            if ($guru->user) {
-                $guru->user->is_active = false;
-                $guru->user->setConnection(RoleDatabase::admin())->save();
-            }
-        });
+        try {
+            DB::connection(RoleDatabase::admin())->statement('CALL sp_nonaktifkan_guru(?)', [$guru->id]);
+        } catch (QueryException $e) {
+            return back()->with('error', StoredProcedureError::message($e, 'Guru gagal dinonaktifkan.'));
+        }
 
         return redirect()->route('admin.master.guru.index')
-            ->with('success', "Guru '{$guru->nama}' berhasil dinonaktifkan (Status: Mutasi/Keluar). Akun login dinonaktifkan.");
+            ->with('success', "Guru '{$guru->nama}' berhasil dinonaktifkan.");
     }
 
     /**

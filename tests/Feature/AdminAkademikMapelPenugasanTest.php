@@ -172,12 +172,20 @@ class AdminAkademikMapelPenugasanTest extends TestCase
             ]);
 
         $respDup->assertRedirect();
+        $respDup->assertSessionHas('success');
         $count = GuruMapel::where('tasm', $tasm)
             ->where('id_guru', $guru->id)
             ->where('id_mapel', $mapel->id)
             ->where('id_kelas', $kelas1->id)
             ->count();
         $this->assertEquals(1, $count);
+
+        $this->post(route('admin.master.penugasan.store'), [
+            'tasm' => '20993',
+            'id_guru' => $guru->id,
+            'id_mapel' => $mapel->id,
+            'kelas_ids' => [$kelas1->id],
+        ])->assertSessionHas('error', 'Periode penugasan tidak valid');
 
         // Clean up
         GuruMapel::where('tasm', $tasm)->where('id_guru', $guru->id)->delete();
@@ -245,7 +253,7 @@ class AdminAkademikMapelPenugasanTest extends TestCase
             ->delete(route('admin.master.penugasan.destroy', $gm->id));
 
         $resp->assertRedirect();
-        $resp->assertSessionHas('error');
+        $resp->assertSessionHas('error', 'Penugasan sudah dipakai jadwal/materi/nilai RKM');
         $this->assertDatabaseHas('t_guru_mapel', ['id' => $gm->id]);
 
         // Hapus nilai dummy, lalu coba hapus lagi (harus berhasil)

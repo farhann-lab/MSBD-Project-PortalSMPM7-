@@ -411,6 +411,7 @@ Route::middleware(['auth'])->group(function () {
         // Modul Data Master Admin (DESIGN.md 10.1 & 11)
         Route::prefix('admin/master')->name('admin.master.')->group(function () {
             // [MASTER-GRU-001] & [MASTER-AKN-002] Manajemen Data Guru & Status Keaktifan / Akun Satuan Guru
+            Route::get('guru/{guru}/tinjau-nonaktif', [AdminGuruController::class, 'tinjauNonaktif'])->name('guru.tinjau-nonaktif');
             Route::patch('guru/{guru}/toggle-status', [AdminGuruController::class, 'toggleStatus'])->name('guru.toggle-status');
             Route::post('guru/{guru}/buat-akun', [AdminGuruController::class, 'buatAkun'])->name('guru.buat-akun');
             Route::post('guru/{guru}/reset-password', [AdminGuruController::class, 'resetPassword'])->name('guru.reset-password');
@@ -423,6 +424,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('siswa/impor/{impor}/commit', [AdminImporSiswaController::class, 'commit'])->name('siswa.impor.commit');
             Route::delete('siswa/impor/{impor}/cancel', [AdminImporSiswaController::class, 'cancel'])->name('siswa.impor.cancel');
             Route::post('siswa/generate-akun-massal', [AdminSiswaController::class, 'generateAkunMassal'])->name('siswa.generate-akun-massal');
+            Route::get('siswa/{siswa}/tinjau-nonaktif', [AdminSiswaController::class, 'tinjauNonaktif'])->name('siswa.tinjau-nonaktif');
             Route::post('siswa/{siswa}/buat-akun', [AdminSiswaController::class, 'buatAkun'])->name('siswa.buat-akun');
             Route::post('siswa/{siswa}/reset-password', [AdminSiswaController::class, 'resetPassword'])->name('siswa.reset-password');
             Route::resource('siswa', AdminSiswaController::class)->parameters(['siswa' => 'siswa'])->except(['show']);

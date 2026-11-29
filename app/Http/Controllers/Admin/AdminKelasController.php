@@ -9,6 +9,8 @@ use App\Models\KelasSiswa;
 use App\Models\Siswa;
 use App\Models\Tahun;
 use App\Models\Walikelas;
+use App\Support\StoredProcedureError;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -280,27 +282,11 @@ class AdminKelasController extends Controller
         $idGuru = $validated['id_guru'];
         $idKelas = $validated['id_kelas'];
 
-        // PWK-2: 1 Kelas hanya boleh 1 Wali Kelas pada semester yang sama
-        $kelasPunyaWali = Walikelas::where('tasm', $tasm)
-            ->where('id_kelas', $idKelas)
-            ->exists();
-        if ($kelasPunyaWali) {
-            return back()->with('error', 'Kelas ini sudah memiliki Wali Kelas pada semester tersebut.');
+        try {
+            DB::statement('CALL sp_set_walikelas(?, ?, ?)', [$tasm, $idGuru, $idKelas]);
+        } catch (QueryException $e) {
+            return back()->with('error', StoredProcedureError::message($e, 'Penetapan wali kelas gagal disimpan.'));
         }
-
-        // PWK-3: 1 Guru hanya boleh jadi Wali Kelas untuk 1 kelas pada semester yang sama
-        $guruSudahMenjabat = Walikelas::where('tasm', $tasm)
-            ->where('id_guru', $idGuru)
-            ->exists();
-        if ($guruSudahMenjabat) {
-            return back()->with('error', 'Guru yang dipilih sudah menjadi Wali Kelas di kelas lain pada semester ini.');
-        }
-
-        Walikelas::create([
-            'tasm' => $tasm,
-            'id_guru' => $idGuru,
-            'id_kelas' => $idKelas,
-        ]);
 
         return redirect()->route('admin.master.kelas.index', [
             'tab' => 'walikelas',

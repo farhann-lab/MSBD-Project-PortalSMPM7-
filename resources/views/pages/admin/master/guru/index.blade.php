@@ -216,14 +216,9 @@
                                             </button>
                                         @endif
 
-                                        <!-- Soft Delete (Mutasi / Nonaktif Tetap) -->
-                                        <form action="{{ route('admin.master.guru.destroy', $teacher) }}" method="POST" onsubmit="return confirm('Nonaktifkan guru {{ addslashes($teacher->nama) }} (Status Mutasi/Keluar)? Akun login akan dinonaktifkan.');" class="inline">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="p-1.5 rounded-lg text-muted-text hover:text-rose-600 hover:bg-rose-50 transition-colors" title="Nonaktifkan (Mutasi/Keluar)">
-                                                <x-icon name="trash" class="w-4 h-4" />
-                                            </button>
-                                        </form>
+                                        <a href="{{ route('admin.master.guru.tinjau-nonaktif', $teacher) }}" class="p-1.5 rounded-lg text-muted-text hover:text-rose-600 hover:bg-rose-50 transition-colors" title="Tinjau penonaktifan guru" aria-label="Tinjau penonaktifan {{ $teacher->nama }}">
+                                            <x-icon name="trash" class="w-4 h-4" />
+                                        </a>
                                     </div>
                                 </td>
                             </tr>

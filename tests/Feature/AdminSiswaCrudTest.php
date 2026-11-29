@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Kelas;
+use App\Models\KelasSiswa;
 use App\Models\Siswa;
+use App\Models\Tahun;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class AdminSiswaCrudTest extends TestCase
@@ -170,12 +172,58 @@ class AdminSiswaCrudTest extends TestCase
             'inputID'   => 0,
         ]);
 
-        $response = $this->actingAs($admin)->delete(route('admin.master.siswa.destroy', $siswa));
+        $user = User::create([
+            'username' => $siswa->nis,
+            'password' => bcrypt('password-test'),
+            'role' => 'siswa',
+            'id_siswa' => $siswa->id,
+            'is_active' => true,
+        ]);
+
+        $preview = route('admin.master.siswa.tinjau-nonaktif', $siswa);
+        $this->actingAs($admin)->get($preview)
+            ->assertOk()
+            ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Akun login'] === 1)
+            ->assertSee($siswa->nama);
+
+        $response = $this->from($preview)->delete(route('admin.master.siswa.destroy', $siswa));
 
         $response->assertRedirect(route('admin.master.siswa.index'));
+        $response->assertSessionHas('success');
         $this->assertDatabaseHas('m_siswa', [
             'id'        => $siswa->id,
             'stat_data' => 'K',
         ]);
+        $this->assertFalse((bool) $user->refresh()->is_active);
+    }
+
+    public function test_deactivation_preserves_a_student_placed_in_the_active_year(): void
+    {
+        $siswa = Siswa::create([
+            'nis' => '99992',
+            'nama' => 'Siswa Penempatan Aktif',
+            'stat_data' => 'A',
+            'inputID' => 0,
+        ]);
+        $penempatan = KelasSiswa::create([
+            'id_kelas' => Kelas::firstOrFail()->id,
+            'id_siswa' => $siswa->id,
+            'ta' => Tahun::getTaAktif(),
+        ]);
+
+        try {
+            $preview = route('admin.master.siswa.tinjau-nonaktif', $siswa);
+            $this->actingAs($this->getAdminUser())->get($preview)
+                ->assertOk()
+                ->assertViewHas('dampak', fn (array $dampak) => (int) $dampak['Penempatan kelas'] === 1);
+
+            $this->from($preview)->delete(route('admin.master.siswa.destroy', $siswa))
+                ->assertRedirect($preview)
+                ->assertSessionHas('error', 'Siswa masih ditempatkan pada TA aktif; periksa proses keluar');
+
+            $this->assertSame('A', $siswa->refresh()->stat_data);
+        } finally {
+            $penempatan->delete();
+        }
     }
 }

@@ -8,6 +8,8 @@ use App\Models\GuruMapel;
 use App\Models\Kelas;
 use App\Models\Mapel;
 use App\Models\Tahun;
+use App\Support\StoredProcedureError;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -88,41 +90,28 @@ class AdminPenugasanGuruController extends Controller
         $idMapel = $validated['id_mapel'];
         $kelasIds = array_unique($validated['kelas_ids']);
 
-        $count = 0;
-        $duplikat = 0;
-
-        DB::transaction(function () use ($tasm, $idGuru, $idMapel, $kelasIds, &$count, &$duplikat) {
-            foreach ($kelasIds as $idKelas) {
-                // PGS-3: Cek duplikasi penugasan yang sama pada periode tasm
-                $exists = GuruMapel::where('tasm', $tasm)
-                    ->where('id_guru', $idGuru)
-                    ->where('id_mapel', $idMapel)
-                    ->where('id_kelas', $idKelas)
-                    ->exists();
-
-                if (!$exists) {
-                    GuruMapel::create([
-                        'tasm' => $tasm,
-                        'id_guru' => $idGuru,
-                        'id_mapel' => $idMapel,
-                        'id_kelas' => $idKelas,
-                    ]);
-                    $count++;
-                } else {
-                    $duplikat++;
-                }
-            }
-        });
-
-        $msg = "Berhasil menetapkan {$count} penugasan mengajar baru.";
-        if ($duplikat > 0) {
-            $msg .= " ({$duplikat} penugasan dilewati karena sudah ada).";
-        }
-
-        return redirect()->route('admin.master.penugasan.index', [
+        $redirect = redirect()->route('admin.master.penugasan.index', [
             'tasm' => $tasm,
             'id_guru' => $idGuru,
-        ])->with('success', $msg);
+        ]);
+        $diproses = 0;
+
+        // Setiap CALL mengelola transaksi sendiri dan aman dipanggil ulang.
+        try {
+            foreach ($kelasIds as $idKelas) {
+                DB::statement('CALL sp_simpan_penugasan(?, ?, ?, ?)', [$tasm, $idGuru, $idKelas, $idMapel]);
+                $diproses++;
+            }
+        } catch (QueryException $e) {
+            $pesan = StoredProcedureError::message($e, 'Penugasan mengajar gagal disimpan.');
+            if ($diproses > 0) {
+                $pesan = "{$diproses} kelas sudah diproses sebelum terjadi kendala. {$pesan}";
+            }
+
+            return $redirect->with('error', $pesan);
+        }
+
+        return $redirect->with('success', "Penugasan mengajar tersedia untuk {$diproses} kelas yang dipilih.");
     }
 
     /**
@@ -130,18 +119,15 @@ class AdminPenugasanGuruController extends Controller
      */
     public function destroy(GuruMapel $penugasan)
     {
-        $tasm = $penugasan->tasm;
+        $redirect = redirect()->route('admin.master.penugasan.index', ['tasm' => $penugasan->tasm]);
 
-        // PGS-7: Periksa apakah penugasan sudah memiliki rekaman nilai di RKM
-        if ($penugasan->hasNilaiDependencies()) {
-            return redirect()->route('admin.master.penugasan.index', ['tasm' => $tasm])
-                ->with('error', "Penugasan tidak dapat dihapus karena sudah memiliki riwayat rekaman nilai di sistem RKM (PGS-7).");
+        try {
+            DB::statement('CALL sp_hapus_penugasan(?)', [$penugasan->id]);
+        } catch (QueryException $e) {
+            return $redirect->with('error', StoredProcedureError::message($e, 'Penugasan mengajar gagal dihapus.'));
         }
 
-        $penugasan->delete();
-
-        return redirect()->route('admin.master.penugasan.index', ['tasm' => $tasm])
-            ->with('success', 'Penugasan mengajar berhasil dihapus.');
+        return $redirect->with('success', 'Penugasan mengajar berhasil dihapus.');
     }
 
     /**

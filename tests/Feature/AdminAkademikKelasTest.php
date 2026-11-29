@@ -220,7 +220,7 @@ class AdminAkademikKelasTest extends TestCase
                 'id_kelas' => $kelas1->id,
                 'id_guru' => $guru2->id,
             ]);
-        $resp2->assertSessionHas('error');
+        $resp2->assertSessionHas('error', 'Kelas sudah memiliki wali lain atau data ganda');
 
         // 3. Gagal: Guru sudah jadi walikelas di kelas lain (PWK-3)
         $resp3 = $this->actingAs($this->adminUser)
@@ -229,7 +229,7 @@ class AdminAkademikKelasTest extends TestCase
                 'id_kelas' => $kelas2->id,
                 'id_guru' => $guru1->id,
             ]);
-        $resp3->assertSessionHas('error');
+        $resp3->assertSessionHas('error', 'Guru sudah menjadi wali kelas lain di periode ini');
 
         // Cleanup
         Walikelas::where('tasm', $tasm)->delete();

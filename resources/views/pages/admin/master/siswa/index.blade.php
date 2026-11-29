@@ -363,22 +363,14 @@
                                         </a>
 
                                         @if($student->stat_data === 'A')
-                                            <form 
-                                                action="{{ route('admin.master.siswa.destroy', $student) }}" 
-                                                method="POST" 
-                                                onsubmit="return confirm('Nonaktifkan status siswa {{ $student->nama }} menjadi Keluar (K)?')"
-                                                class="inline"
+                                            <a
+                                                href="{{ route('admin.master.siswa.tinjau-nonaktif', $student) }}"
+                                                class="p-1.5 rounded-lg text-muted-text hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                                title="Tinjau penonaktifan siswa"
+                                                aria-label="Tinjau penonaktifan {{ $student->nama }}"
                                             >
-                                                @csrf
-                                                @method('DELETE')
-                                                <button 
-                                                    type="submit" 
-                                                    class="p-1.5 rounded-lg text-muted-text hover:text-rose-600 hover:bg-rose-50 transition-colors" 
-                                                    title="Nonaktifkan Siswa (Set Status K)"
-                                                >
-                                                    <x-icon name="trash" class="w-4 h-4" />
-                                                </button>
-                                            </form>
+                                                <x-icon name="trash" class="w-4 h-4" />
+                                            </a>
                                         @endif
                                     </div>
                                 </td>

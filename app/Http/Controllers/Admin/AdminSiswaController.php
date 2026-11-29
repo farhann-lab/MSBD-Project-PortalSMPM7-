@@ -7,11 +7,13 @@ use App\Models\Siswa;
 use App\Models\Kelas;
 use App\Models\KelasSiswa;
 use App\Models\User;
+use App\Support\RoleDatabase;
+use App\Support\StoredProcedureError;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use App\Support\RoleDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -283,25 +285,42 @@ class AdminSiswaController extends Controller
         }
     }
 
-    /**
-     * Nonaktifkan siswa / ubah status (Soft Delete via stat_data).
-     */
+    public function tinjauNonaktif(Siswa $siswa): View|RedirectResponse
+    {
+        try {
+            $dampak = DB::connection(RoleDatabase::admin())
+                ->selectOne('CALL sp_tinjau_nonaktif_siswa(?)', [$siswa->id], false);
+        } catch (QueryException $e) {
+            return redirect()->route('admin.master.siswa.index')
+                ->with('error', StoredProcedureError::message($e, 'Dampak penonaktifan siswa gagal dimuat.'));
+        }
+
+        abort_if($dampak === null, 404);
+
+        return view('pages.admin.master.tinjau-nonaktif', [
+            'jenis' => 'siswa',
+            'nama' => $dampak->nama,
+            'dampak' => [
+                'Penempatan kelas' => $dampak->jumlah_penempatan,
+                'Catatan absensi' => $dampak->jumlah_absensi,
+                'Akun login' => $dampak->jumlah_akun,
+                'Nilai RKM' => $dampak->jumlah_nilai_rkm,
+            ],
+            'urlNonaktif' => route('admin.master.siswa.destroy', $siswa),
+            'urlKembali' => route('admin.master.siswa.index'),
+        ]);
+    }
+
     public function destroy(Siswa $siswa): RedirectResponse
     {
         try {
-            DB::connection(RoleDatabase::admin())->transaction(function () use ($siswa) {
-                $siswa->update(['stat_data' => 'K']);
-                if ($siswa->user) {
-                    $siswa->user->setConnection(RoleDatabase::admin())->update(['is_active' => false]);
-                }
-            });
-
-            return redirect()
-                ->route('admin.master.siswa.index')
-                ->with('success', "Status siswa {$siswa->nama} berhasil diubah menjadi Keluar (Nonaktif).");
-        } catch (\Throwable $e) {
-            return back()->with('error', 'Gagal mengubah status siswa: ' . $e->getMessage());
+            DB::connection(RoleDatabase::admin())->statement('CALL sp_nonaktifkan_siswa(?)', [$siswa->id]);
+        } catch (QueryException $e) {
+            return back()->with('error', StoredProcedureError::message($e, 'Siswa gagal dinonaktifkan.'));
         }
+
+        return redirect()->route('admin.master.siswa.index')
+            ->with('success', "Status siswa {$siswa->nama} berhasil diubah menjadi Keluar (Nonaktif).");
     }
 
     /**

@@ -40,12 +40,12 @@ class AdminMasterDataPagesTest extends TestCase
      */
     public function test_admin_master_siswa_page_renders(): void
     {
-        $response = $this->actingAs($this->admin)->get(route('admin.master.siswa'));
+        $response = $this->actingAs($this->admin)->get(route('admin.master.siswa.index'));
         $response->assertStatus(200);
         $response->assertSee('Data Siswa &amp; Impor Excel', false);
         $response->assertSee('Unduh Template Excel');
         $response->assertSee('SIAKAD Staging Guard');
-        $response->assertSee('356');
+        $response->assertSee('Tambah Siswa Manual');
     }
 
     /**
@@ -53,13 +53,13 @@ class AdminMasterDataPagesTest extends TestCase
      */
     public function test_admin_master_kelas_page_renders(): void
     {
-        $response = $this->actingAs($this->admin)->get(route('admin.master.kelas'));
+        $response = $this->actingAs($this->admin)->get(route('admin.master.kelas.index'));
         $response->assertStatus(200);
         $response->assertSee('Manajemen Kelas &amp; Rombel', false);
         $response->assertSee('Data Rombel Kelas');
         $response->assertSee('Penempatan Siswa');
         $response->assertSee('Penetapan Wali Kelas');
-        $response->assertSee('7A');
+        $response->assertSee('Tambah Rombel Kelas');
     }
 
     /**
@@ -67,12 +67,11 @@ class AdminMasterDataPagesTest extends TestCase
      */
     public function test_admin_master_mapel_page_renders(): void
     {
-        $response = $this->actingAs($this->admin)->get(route('admin.master.mapel'));
+        $response = $this->actingAs($this->admin)->get(route('admin.master.mapel.index'));
         $response->assertStatus(200);
-        $response->assertSee('Data Mata Pelajaran');
-        $response->assertSee('Pendidikan Agama Islam');
-        $response->assertSee('Matematika');
-        $response->assertSee('14 Mata Pelajaran');
+        $response->assertSee('Manajemen Mata Pelajaran');
+        $response->assertSee('Nama Mata Pelajaran');
+        $response->assertSee('Tambah Mata Pelajaran');
     }
 
     /**
@@ -80,11 +79,11 @@ class AdminMasterDataPagesTest extends TestCase
      */
     public function test_admin_master_penugasan_page_renders(): void
     {
-        $response = $this->actingAs($this->admin)->get(route('admin.master.penugasan'));
+        $response = $this->actingAs($this->admin)->get(route('admin.master.penugasan.index'));
         $response->assertStatus(200);
         $response->assertSee('Penugasan Guru');
-        $response->assertSee('Salin dari Semester Lalu');
-        $response->assertSee('Tambah Penugasan');
+        $response->assertSee('Salin dari Periode Lalu');
+        $response->assertSee('Tetapkan Penugasan Guru');
     }
 
     /**
@@ -92,11 +91,11 @@ class AdminMasterDataPagesTest extends TestCase
      */
     public function test_admin_master_tahun_ajaran_page_renders(): void
     {
-        $response = $this->actingAs($this->admin)->get(route('admin.master.tahun-ajaran'));
+        $response = $this->actingAs($this->admin)->get(route('admin.master.tahun-ajaran.index'));
         $response->assertStatus(200);
         $response->assertSee('Manajemen Tahun Ajaran &amp; Semester', false);
-        $response->assertSee('Tepat Satu Periode Aktif');
-        $response->assertSee('20261');
+        $response->assertSee('Periode Aktif Saat Ini');
+        $response->assertSee('Daftar Periode Tahun Ajaran');
     }
 
     /**

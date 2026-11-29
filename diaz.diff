@@ -1,232 +1,600 @@
-diff --git a/app/Http/Controllers/Admin/AdminSiswaController.php b/app/Http/Controllers/Admin/AdminSiswaController.php
-index df8654d..33d9aaf 100644
---- a/app/Http/Controllers/Admin/AdminSiswaController.php
-+++ b/app/Http/Controllers/Admin/AdminSiswaController.php
-@@ -343,10 +343,17 @@ public function generateAkunMassal(Request $request)
-             $periodeAktif = Tahun::aktif()->whereRaw("tahun REGEXP '^[0-9]{4}[12]$'")->limit(2)->pluck('tahun');
-             $ta = $periodeAktif->count() === 1 ? (int) substr($periodeAktif->first(), 0, 4) : null;
- 
-+            // Gunakan collation yang sama dengan indeks unik siakad_users.username.
-+            $nisUnik = $db->table('m_siswa')->selectRaw('MIN(id) AS id')
-+                ->whereNotIn('nis', ['', '0'])
-+                ->groupByRaw('CONVERT(nis USING utf8mb4) COLLATE utf8mb4_unicode_ci')
-+                ->havingRaw('COUNT(*) = 1');
-+
-             $siswaAktif = Siswa::query()
-                 ->leftJoin('v_siswa_tanpa_akun as calon', 'calon.id', '=', 'm_siswa.id')
-+                ->leftJoinSub($nisUnik, 'nis_unik', 'nis_unik.id', '=', 'm_siswa.id')
-                 ->where('m_siswa.stat_data', 'A')
--                ->select('m_siswa.id', 'm_siswa.nis', 'm_siswa.nama', 'm_siswa.diterima_kelas', 'calon.id as id_calon')
-+                ->select('m_siswa.id', 'm_siswa.nis', 'm_siswa.nama', 'm_siswa.diterima_kelas', 'calon.id as id_calon', 'nis_unik.id as id_nis_unik')
-                 ->selectRaw('EXISTS (SELECT 1 FROM siakad_users WHERE username = m_siswa.nis) AS username_terpakai')
-                 ->with('user:id_siswa,username')
-                 ->withExists(['penempatanKelas as ditempatkan' => fn ($query) => $query->where('ta', $ta)])
-@@ -373,6 +380,7 @@ public function generateAkunMassal(Request $request)
-                 $alasan = match (true) {
-                     $siswa->user !== null => 'Akun sudah ada (Username: ' . $siswa->user->username . ')',
-                     $siswa->id_calon === null, trim($siswa->nis) === '' => 'NIS belum valid.',
-+                    $siswa->id_nis_unik === null => 'NIS terdaftar pada lebih dari satu siswa.',
-                     (bool) $siswa->username_terpakai => 'NIS sudah terdaftar sebagai username.',
-                     ! $siswa->ditempatkan => 'Siswa belum ditempatkan pada tahun ajaran aktif.',
-                     default => null,
-diff --git a/tests/Feature/AdminAkademikKelasTest.php b/tests/Feature/AdminAkademikKelasTest.php
-index 1ec037d..0dfe8f4 100644
---- a/tests/Feature/AdminAkademikKelasTest.php
-+++ b/tests/Feature/AdminAkademikKelasTest.php
-@@ -124,39 +124,33 @@ public function test_penempatan_siswa_and_prevent_duplicate_in_same_ta(): void
-         ]);
- 
-         $siswa = Siswa::first();
-+        $siswaBaru = Siswa::create(['nama' => 'Siswa Uji Batch Rombel', 'stat_data' => 'A']);
-         $ta = '2099'; // Gunakan TA dummy agar tidak bentrok
- 
--        // Penempatan pertama
--        $resp1 = $this->actingAs($this->adminUser)
--            ->post(route('admin.master.kelas.penempatan.store'), [
--                'id_kelas' => $kelas->id,
--                'ta' => $ta,
--                'siswa_ids' => [$siswa->id],
--            ]);
--
--        $resp1->assertRedirect();
--        $this->assertDatabaseHas('t_kelas_siswa', [
--            'id_kelas' => $kelas->id,
--            'id_siswa' => $siswa->id,
--            'ta' => $ta,
--        ]);
--
--        // Penempatan kedua (harus dicegah PNS-5)
--        $resp2 = $this->actingAs($this->adminUser)
--            ->post(route('admin.master.kelas.penempatan.store'), [
--                'id_kelas' => $kelas->id,
--                'ta' => $ta,
--                'siswa_ids' => [$siswa->id],
--            ]);
--
--        $resp2->assertRedirect();
--        // Pastikan hanya ada 1 baris
--        $count = KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->count();
--        $this->assertEquals(1, $count);
--
--        // Cleanup
--        KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->delete();
--        $kelas->delete();
-+        $route = route('admin.master.kelas.penempatan.store');
-+        $data = ['id_kelas' => $kelas->id, 'ta' => $ta];
-+
-+        try {
-+            $this->actingAs($this->adminUser)
-+                ->post($route, $data + ['siswa_ids' => [$siswa->id]])
-+                ->assertRedirect()
-+                ->assertSessionHas('success');
-+            $this->assertDatabaseHas('t_kelas_siswa', $data + ['id_siswa' => $siswa->id]);
-+
-+            $this->post($route, $data + ['siswa_ids' => [$siswa->id, $siswaBaru->id]])
-+                ->assertRedirect()
-+                ->assertSessionHas('error', 'Sebagian siswa sudah punya penempatan di tahun ini');
-+            $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswaBaru->id, 'ta' => $ta]);
-+            $this->assertSame(1, KelasSiswa::where('id_siswa', $siswa->id)->where('ta', $ta)->count());
-+
-+            $this->post($route, $data + ['siswa_ids' => [$siswaBaru->id, $siswaBaru->id]])
-+                ->assertSessionHas('error', 'Daftar mengandung siswa duplikat');
-+            $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswaBaru->id, 'ta' => $ta]);
-+        } finally {
-+            KelasSiswa::whereIn('id_siswa', [$siswa->id, $siswaBaru->id])->where('ta', $ta)->delete();
-+            $siswaBaru->delete();
-+            $kelas->delete();
-+        }
-     }
- 
-     public function test_pindah_rombel_siswa(): void
-diff --git a/tests/Feature/AdminAkunSiswaTest.php b/tests/Feature/AdminAkunSiswaTest.php
-index a376ce5..b9399bc 100644
---- a/tests/Feature/AdminAkunSiswaTest.php
-+++ b/tests/Feature/AdminAkunSiswaTest.php
-@@ -7,7 +7,10 @@
+diff --git a/app/Http/Controllers/Admin/AdminKenaikanKelasController.php b/app/Http/Controllers/Admin/AdminKenaikanKelasController.php
+index 811b337..9ed1454 100644
+--- a/app/Http/Controllers/Admin/AdminKenaikanKelasController.php
++++ b/app/Http/Controllers/Admin/AdminKenaikanKelasController.php
+@@ -8,17 +8,144 @@
+ use App\Models\LogAktivitas;
  use App\Models\Siswa;
  use App\Models\Tahun;
- use App\Models\User;
-+use Illuminate\Database\Events\QueryExecuted;
-+use Illuminate\Support\Facades\DB;
- use Illuminate\Support\Facades\Hash;
++use App\Support\KenaikanKelasPratinjau;
++use App\Support\StoredProcedureError;
++use Illuminate\Database\QueryException;
+ use Illuminate\Http\Request;
+ use Illuminate\Support\Facades\DB;
+ use Illuminate\Support\Facades\Log;
 +use Illuminate\Support\Str;
- use Tests\TestCase;
++use Illuminate\Validation\ValidationException;
  
- class AdminAkunSiswaTest extends TestCase
-@@ -91,6 +94,11 @@ public function test_generate_akun_massal_creates_valid_student_accounts(): void
-             'nama' => 'Siswa Test Tanpa Rombel',
-             'stat_data' => 'A',
-         ]);
-+        $nisDuplikat = [];
-+        foreach (['9999A', '9999a'] as $nis) {
-+            $nisDuplikat[] = Siswa::create(['nis' => $nis, 'nama' => 'Siswa Uji NIS ' . $nis, 'stat_data' => 'A']);
-+        }
-+        $this->tempatkanSiswaAktif(...$nisDuplikat);
- 
-         $response = $this->actingAs($this->admin)->postJson(route('admin.master.siswa.generate-akun-massal'));
- 
-@@ -101,6 +109,11 @@ public function test_generate_akun_massal_creates_valid_student_accounts(): void
-         $siswaDilewati = collect($response->json('dilewati'))->firstWhere('id_siswa', $siswaTanpaRombel->id);
-         $this->assertSame('Siswa belum ditempatkan pada tahun ajaran aktif.', $siswaDilewati['keterangan'] ?? null);
-         $this->assertDatabaseMissing('siakad_users', ['id_siswa' => $siswaTanpaRombel->id]);
-+        foreach ($nisDuplikat as $siswa) {
-+            $siswaDilewati = collect($response->json('dilewati'))->firstWhere('id_siswa', $siswa->id);
-+            $this->assertSame('NIS terdaftar pada lebih dari satu siswa.', $siswaDilewati['keterangan'] ?? null);
-+            $this->assertDatabaseMissing('siakad_users', ['id_siswa' => $siswa->id]);
-+        }
- 
-         $dataSiswa1 = collect($response->json('data'))->firstWhere('id_siswa', $siswa1->id);
-         $this->assertNotNull($dataSiswa1);
-@@ -179,6 +192,49 @@ public function test_generate_akun_massal_is_idempotent(): void
-         $this->assertStringContainsString('sudah memiliki akun', $responseThird->json('message'));
-     }
- 
-+    public function test_generate_akun_massal_splits_more_than_five_hundred_candidates(): void
+ class AdminKenaikanKelasController extends Controller
+ {
++    public function pratinjau(Request $request)
 +    {
-+        $prefix = '9' . Str::lower(Str::random(6));
-+        $nomorSiswa = array_map(fn ($nomor) => $prefix . str_pad((string) $nomor, 3, '0', STR_PAD_LEFT), range(1, 501));
-+        $rows = array_map(fn ($nis) => ['nis' => $nis, 'nama' => 'Siswa Uji Batch ' . $nis, 'stat_data' => 'A'], $nomorSiswa);
-+        $siswaUji = Siswa::whereIn('nis', $nomorSiswa);
-+        $kelas = Kelas::firstOrFail();
-+        $ta = Tahun::getTaAktif();
-+        $siswaIds = [];
-+        $ukuranBatch = [];
++        $request->session()->forget('kenaikan.pratinjau');
++        $data = $request->validate([
++            'tasm_asal' => ['required', 'string', 'regex:/^[0-9]{4}2$/'],
++            'ta_tujuan' => ['required', 'digits:4'],
++            'peta_kelas' => ['required', 'array', 'min:1'],
++            'peta_kelas.*' => ['required', 'array:kelas_asal,kelas_tujuan'],
++            'peta_kelas.*.kelas_asal' => ['required', 'integer', 'min:1', 'max:2147483647'],
++            'peta_kelas.*.kelas_tujuan' => ['required', 'integer', 'min:1', 'max:2147483647'],
++        ], [
++            'tasm_asal.regex' => 'Periode asal harus semester genap (YYYY2).',
++        ]);
 +
-+        DB::listen(function (QueryExecuted $query) use (&$ukuranBatch) {
-+            if ($query->sql === 'CALL sp_akun_siswa_massal(?)') {
-+                $ukuranBatch[] = count(json_decode($query->bindings[0], true, flags: JSON_THROW_ON_ERROR));
-+            }
-+        });
++        $tasmAsal = $data['tasm_asal'];
++        $taTujuan = (int) $data['ta_tujuan'];
++        if ($taTujuan !== (int) substr($tasmAsal, 0, 4) + 1) {
++            throw ValidationException::withMessages(['ta_tujuan' => 'Tahun ajaran tujuan harus satu tahun setelah tahun asal.']);
++        }
++
++        $petaKelas = array_values(array_map(fn (array $peta) => [
++            'kelas_asal' => (int) $peta['kelas_asal'],
++            'kelas_tujuan' => (int) $peta['kelas_tujuan'],
++        ], $data['peta_kelas']));
 +
 +        try {
-+            Siswa::insert($rows);
-+            $siswaIds = $siswaUji->pluck('id')->all();
-+            KelasSiswa::insert(array_map(
-+                fn ($idSiswa) => ['id_siswa' => $idSiswa, 'id_kelas' => $kelas->id, 'ta' => $ta],
-+                $siswaIds
-+            ));
++            $this->validasiTingkatRombel($petaKelas);
++            $pratinjau = $this->bacaPratinjau($tasmAsal, $taTujuan, $petaKelas);
++        } catch (QueryException $e) {
++            return redirect()->route('admin.akademik.kenaikan', ['tasm' => $tasmAsal])
++                ->withInput()
++                ->with('error', StoredProcedureError::message($e, 'Pratinjau kenaikan kelas gagal dimuat.'));
++        }
 +
-+            $response = $this->actingAs($this->admin)
-+                ->postJson(route('admin.master.siswa.generate-akun-massal'))
-+                ->assertOk()
-+                ->assertJsonPath('success', true);
++        $tokenPratinjau = null;
++        if ($pratinjau->siap()) {
++            $tokenPratinjau = Str::random(40);
++            $request->session()->put('kenaikan.pratinjau', [
++                'token' => $tokenPratinjau,
++                'tasm' => $tasmAsal,
++                'ta' => $taTujuan,
++                'peta' => $petaKelas,
++                'fingerprint' => $pratinjau->fingerprint(),
++            ]);
++        }
 +
-+            $kredensialUji = collect($response->json('data'))->whereIn('id_siswa', $siswaIds);
-+            $this->assertCount(501, $kredensialUji);
-+            $this->assertSame(501, User::whereIn('id_siswa', $siswaIds)->where('role', 'siswa')->count());
-+            $this->assertGreaterThanOrEqual(2, count($ukuranBatch));
-+            $this->assertSame(500, max($ukuranBatch));
-+            $this->assertGreaterThanOrEqual(1, min($ukuranBatch));
-+        } finally {
-+            User::whereIn('id_siswa', $siswaIds)->delete();
-+            KelasSiswa::whereIn('id_siswa', $siswaIds)->delete();
-+            $siswaUji->delete();
++        return $this->index($request, [
++            'tasmAsal' => $tasmAsal,
++            'petaKelas' => $petaKelas,
++            'hasilPratinjau' => $pratinjau->baris,
++            'tokenPratinjau' => $tokenPratinjau,
++        ]);
++    }
++
++    public function commit(Request $request)
++    {
++        $data = $request->validate([
++            'token_pratinjau' => ['required', 'string', 'size:40'],
++            'konfirmasi' => ['required', 'in:1'],
++        ], [
++            'konfirmasi.required' => 'Centang konfirmasi sebelum mengeksekusi kenaikan kelas.',
++            'token_pratinjau.required' => 'Jalankan pratinjau sebelum mengeksekusi kenaikan kelas.',
++        ]);
++
++        $review = $request->session()->get('kenaikan.pratinjau');
++        if ($review === null || ! hash_equals($review['token'], $data['token_pratinjau'])) {
++            return redirect()->route('admin.akademik.kenaikan')
++                ->with('error', 'Pratinjau tidak berlaku. Jalankan pratinjau kembali.');
++        }
++
++        $request->session()->forget('kenaikan.pratinjau');
++        ['tasm' => $tasmAsal, 'ta' => $taTujuan, 'peta' => $petaKelas] = $review;
++        $redirect = redirect()->route('admin.akademik.kenaikan', ['tasm' => $tasmAsal])
++            ->withInput(['peta_kelas' => $petaKelas]);
++
++        try {
++            $pratinjau = $this->bacaPratinjau($tasmAsal, $taTujuan, $petaKelas);
++            if (! $pratinjau->siap() || $pratinjau->fingerprint() !== $review['fingerprint']) {
++                return $redirect->with('error', 'Data penempatan berubah. Periksa hasil pratinjau terbaru sebelum melanjutkan.');
++            }
++
++            DB::statement('CALL sp_kenaikan_kelas_commit(?, ?, ?, ?)', [
++                $tasmAsal, $taTujuan, json_encode($petaKelas, JSON_THROW_ON_ERROR), 1,
++            ]);
++        } catch (QueryException $e) {
++            return $redirect->with('error', StoredProcedureError::message($e, 'Kenaikan kelas gagal disimpan.'));
++        }
++
++        LogAktivitas::catat(
++            $request->user()->id,
++            'KENAIKAN_KELAS',
++            't_kelas_siswa',
++            $taTujuan,
++            "Penempatan kenaikan kelas dari periode {$tasmAsal} ke TA {$taTujuan}."
++        );
++
++        return $redirect->with('success', "Kenaikan kelas ke Tahun Ajaran {$taTujuan} berhasil disimpan.");
++    }
++
++    private function bacaPratinjau(string $tasmAsal, int $taTujuan, array $petaKelas): KenaikanKelasPratinjau
++    {
++        return new KenaikanKelasPratinjau(DB::select('CALL sp_kenaikan_kelas_pratinjau(?, ?, ?)', [
++            $tasmAsal, $taTujuan, json_encode($petaKelas, JSON_THROW_ON_ERROR),
++        ], false));
++    }
++
++    private function validasiTingkatRombel(array $petaKelas): void
++    {
++        $ids = collect($petaKelas)->flatten()->unique()->all();
++        $tingkat = Kelas::whereIn('id', $ids)->pluck('tingkat', 'id');
++
++        foreach ($petaKelas as $peta) {
++            $asal = (int) $tingkat->get($peta['kelas_asal']);
++            $tujuan = $peta['kelas_tujuan'];
++            if (! in_array($asal, [7, 8], true) || ($tingkat->has($tujuan) && (int) $tingkat[$tujuan] !== $asal + 1)) {
++                throw ValidationException::withMessages([
++                    'peta_kelas' => 'Rombel asal harus tingkat 7 atau 8 dan tujuan harus setingkat lebih tinggi.',
++                ]);
++            }
 +        }
 +    }
 +
      /**
-      * Test admin dapat mereset password siswa satuan dan nilai password tersimpan ter-hash.
+      * Halaman Pratinjau Kenaikan Kelas & Kelulusan (KNK-1 s.d KNK-9, Alur 7.13).
+      * Membaca status kenaikan dari t_naikkelas RKM (READ-ONLY).
       */
-diff --git a/tests/Feature/GuruAbsensiSiswaTest.php b/tests/Feature/GuruAbsensiSiswaTest.php
-index aeaa5d4..f63ded5 100644
---- a/tests/Feature/GuruAbsensiSiswaTest.php
-+++ b/tests/Feature/GuruAbsensiSiswaTest.php
-@@ -221,4 +221,38 @@ public function test_guru_can_save_and_update_attendance_records(): void
-         AbsensiSiswa::where('pertemuan_id', $pertemuan->id)->delete();
-         $pertemuan->delete();
+-    public function index(Request $request)
++    public function index(Request $request, array $pratinjau = [])
+     {
+         // 1. Ambil daftar semester genap yang tersedia dari t_naikkelas atau tahun
+         $tasmGenapList = DB::table('t_naikkelas')
+@@ -32,7 +159,7 @@ public function index(Request $request)
+             $tasmGenapList = collect(['20252', '20242']);
+         }
+ 
+-        $selectedTasm = $request->get('tasm', $tasmGenapList->first());
++        $selectedTasm = $pratinjau['tasmAsal'] ?? $request->get('tasm', $tasmGenapList->first());
+         $taAsal = (int) substr($selectedTasm, 0, 4);
+         $taTujuan = $taAsal + 1;
+ 
+@@ -192,7 +319,7 @@ public function index(Request $request)
+             'totalEvaluasi',
+             'totalSiap',
+             'totalSudah'
+-        ));
++        ) + $pratinjau);
      }
+ 
+     /**
+diff --git a/app/Support/KenaikanKelasPratinjau.php b/app/Support/KenaikanKelasPratinjau.php
+new file mode 100644
+index 0000000..9382d4f
+--- /dev/null
++++ b/app/Support/KenaikanKelasPratinjau.php
+@@ -0,0 +1,40 @@
++<?php
 +
-+    public function test_guru_sees_which_attendance_was_saved_before_a_database_rejection(): void
++namespace App\Support;
++
++final class KenaikanKelasPratinjau
++{
++    public function __construct(public readonly array $baris)
 +    {
-+        $pertemuan = Pertemuan::create([
-+            'jadwal_id' => $this->jadwal->id,
-+            'tanggal' => date('Y-m-d'),
-+            'sesi_ke' => Pertemuan::where('jadwal_id', $this->jadwal->id)->max('sesi_ke') + 1,
-+            'dibuat_oleh' => $this->guruUser->id,
-+        ]);
-+        $siswaLuar = Siswa::create(['nama' => 'Siswa Uji Luar Rombel Presensi', 'stat_data' => 'A']);
-+        $route = route('guru.absensi.simpan', $pertemuan->id);
-+        $dataSiswa = ['pertemuan_id' => $pertemuan->id, 'id_siswa' => $this->siswa->id];
++    }
 +
-+        try {
-+            $this->actingAs($this->guruUser)->post($route, [
-+                'absensi' => [
-+                    $this->siswa->id => ['status' => 'H'],
-+                    $siswaLuar->id => ['status' => 'A'],
-+                ],
-+            ])->assertSessionHas('error', '1 presensi sudah tersimpan sebelum terjadi kendala. Siswa tidak terdaftar pada kelas pertemuan');
++    public function siap(): bool
++    {
++        if ($this->baris === []) {
++            return false;
++        }
 +
-+            $this->assertDatabaseHas('siakad_absensi_siswa', $dataSiswa + ['status' => 'H']);
-+            $this->assertDatabaseMissing('siakad_absensi_siswa', ['pertemuan_id' => $pertemuan->id, 'id_siswa' => $siswaLuar->id]);
++        foreach ($this->baris as $siswa) {
++            if ($siswa->status_pratinjau !== 'SIAP') {
++                return false;
++            }
++        }
 +
-+            $this->post($route, ['absensi' => [$this->siswa->id => ['status' => 'I']]])
-+                ->assertSessionHas('success');
-+            $this->assertDatabaseHas('siakad_absensi_siswa', $dataSiswa + ['status' => 'I']);
-+            $this->assertSame(1, AbsensiSiswa::where($dataSiswa)->count());
-+        } finally {
-+            AbsensiSiswa::where('pertemuan_id', $pertemuan->id)->delete();
-+            $pertemuan->delete();
-+            $siswaLuar->delete();
++        return true;
++    }
++
++    public function fingerprint(): string
++    {
++        $penempatan = [];
++        foreach ($this->baris as $siswa) {
++            $penempatan[(int) $siswa->id_siswa] = [
++                (int) $siswa->kelas_asal,
++                $siswa->kelas_tujuan === null ? null : (int) $siswa->kelas_tujuan,
++                $siswa->status_pratinjau,
++            ];
++        }
++        ksort($penempatan, SORT_NUMERIC);
++
++        return hash('sha256', json_encode($penempatan, JSON_THROW_ON_ERROR));
++    }
++}
+diff --git a/database/migrations/2026_11_17_000025_create_procedure_sp_kenaikan_kelas_pratinjau.php.stub b/database/migrations/2026_11_17_000025_create_procedure_sp_kenaikan_kelas_pratinjau.php.stub
+index 71e2220..909053c 100644
+--- a/database/migrations/2026_11_17_000025_create_procedure_sp_kenaikan_kelas_pratinjau.php.stub
++++ b/database/migrations/2026_11_17_000025_create_procedure_sp_kenaikan_kelas_pratinjau.php.stub
+@@ -12,50 +12,7 @@ return new class extends Migration
+         SharedSchemaBaseline::object(
+             'PROCEDURE',
+             'sp_kenaikan_kelas_pratinjau',
+-            <<<'SIAKAD_SQL_TEXT'
+-CREATE PROCEDURE `sp_kenaikan_kelas_pratinjau`(
+-    IN p_tasm_asal VARCHAR(5),IN p_ta_tujuan SMALLINT UNSIGNED,IN p_peta JSON)
+-SQL SECURITY DEFINER READS SQL DATA
+-BEGIN
+-    DECLARE v_total INT DEFAULT 0;
+-    DECLARE v_distinct INT DEFAULT 0;
+-    IF p_tasm_asal IS NULL OR p_tasm_asal NOT REGEXP '^[0-9]{4}2$' OR
+-       p_ta_tujuan IS NULL OR p_ta_tujuan<>fn_ta_dari_tasm(p_tasm_asal)+1 OR
+-       p_peta IS NULL OR JSON_TYPE(p_peta)<>'ARRAY' OR JSON_LENGTH(p_peta)=0 THEN
+-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Periode/JSON peta kenaikan tidak valid';
+-    END IF;
+-    SELECT COUNT(*),COUNT(DISTINCT mp.kelas_asal) INTO v_total,v_distinct
+-      FROM JSON_TABLE(p_peta,'$[*]' COLUMNS(
+-           kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
+-           kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
+-           )) AS mp;
+-    IF v_total<>v_distinct THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Ada kelas asal berulang dalam JSON peta'; END IF;
+-    SELECT nk.id_siswa,s.nama,ks.id_kelas AS kelas_asal,
+-           mp.kelas_tujuan AS kelas_tujuan,
+-           CASE
+-             WHEN mp.kelas_tujuan IS NULL THEN 'BELUM_DIPETAKAN'
+-             WHEN k_tujuan.id IS NULL THEN 'KELAS_TUJUAN_TIDAK_ADA'
+-             WHEN EXISTS(SELECT 1 FROM t_kelas_siswa x WHERE x.id_siswa=nk.id_siswa AND x.ta=p_ta_tujuan)
+-                  THEN 'SUDAH_DITEMPATKAN'
+-             ELSE 'SIAP'
+-           END AS status_pratinjau
+-    FROM t_naikkelas nk
+-    JOIN m_siswa s ON s.id=nk.id_siswa
+-    JOIN t_kelas_siswa ks ON ks.id_siswa=nk.id_siswa
+-         AND ks.ta=fn_ta_dari_tasm(p_tasm_asal)
+-         AND ks.id=(SELECT MAX(y.id) FROM t_kelas_siswa y
+-                    WHERE y.id_siswa=nk.id_siswa AND y.ta=fn_ta_dari_tasm(p_tasm_asal))
+-    LEFT JOIN JSON_TABLE(p_peta,'$[*]' COLUMNS(
+-        kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
+-        kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
+-        )) AS mp ON mp.kelas_asal=ks.id_kelas
+-    LEFT JOIN m_kelas k_tujuan ON k_tujuan.id=mp.kelas_tujuan
+-    WHERE nk.ta=p_tasm_asal AND nk.naik='Y'
+-      AND nk.id=(SELECT MAX(n2.id) FROM t_naikkelas n2
+-                 WHERE n2.id_siswa=nk.id_siswa AND n2.ta=nk.ta)
+-    ORDER BY ks.id_kelas,s.nama;
+-END
+-SIAKAD_SQL_TEXT
++            file_get_contents(database_path('sql/kenaikan_kelas/sp_kenaikan_kelas_pratinjau.sql'))
+         );
+     }
+ 
+diff --git a/database/migrations/2026_11_17_000026_create_procedure_sp_kenaikan_kelas_commit.php.stub b/database/migrations/2026_11_17_000026_create_procedure_sp_kenaikan_kelas_commit.php.stub
+index 0293219..7f711d6 100644
+--- a/database/migrations/2026_11_17_000026_create_procedure_sp_kenaikan_kelas_commit.php.stub
++++ b/database/migrations/2026_11_17_000026_create_procedure_sp_kenaikan_kelas_commit.php.stub
+@@ -12,96 +12,7 @@ return new class extends Migration
+         SharedSchemaBaseline::object(
+             'PROCEDURE',
+             'sp_kenaikan_kelas_commit',
+-            <<<'SIAKAD_SQL_TEXT'
+-CREATE PROCEDURE `sp_kenaikan_kelas_commit`(
+-    IN p_tasm_asal VARCHAR(5),IN p_ta_tujuan SMALLINT UNSIGNED,
+-    IN p_peta JSON,IN p_konfirmasi TINYINT)
+-SQL SECURITY DEFINER MODIFIES SQL DATA
+-BEGIN
+-    DECLARE v_lock INT DEFAULT 0;
+-    DECLARE v_nama_lock VARCHAR(64);
+-    DECLARE v_total INT DEFAULT 0;
+-    DECLARE v_peta_n INT DEFAULT 0;
+-    DECLARE v_peta_unik INT DEFAULT 0;
+-    DECLARE v_masalah INT DEFAULT 0;
+-    DECLARE v_disimpan INT DEFAULT 0;
+-    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+-    BEGIN
+-        ROLLBACK;
+-        IF v_lock=1 THEN DO RELEASE_LOCK(v_nama_lock); END IF;
+-        RESIGNAL;
+-    END;
+-    IF p_konfirmasi IS NULL OR p_konfirmasi<>1 THEN
+-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Konfirmasi admin wajib sebelum commit kenaikan';
+-    END IF;
+-    IF p_tasm_asal IS NULL OR p_tasm_asal NOT REGEXP '^[0-9]{4}2$' OR
+-       p_ta_tujuan IS NULL OR p_ta_tujuan<>fn_ta_dari_tasm(p_tasm_asal)+1 OR
+-       p_peta IS NULL OR JSON_TYPE(p_peta)<>'ARRAY' OR JSON_LENGTH(p_peta)=0 THEN
+-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Periode/JSON peta kenaikan tidak valid';
+-    END IF;
+-    SET v_nama_lock=CONCAT('siakad:penempatan:',p_ta_tujuan);
+-    SELECT GET_LOCK(v_nama_lock,5) INTO v_lock;
+-    IF v_lock IS NULL OR v_lock<>1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Penempatan tahun tujuan sedang diproses'; END IF;
+-    START TRANSACTION;
+-    SELECT COUNT(*),COUNT(DISTINCT mp.kelas_asal) INTO v_peta_n,v_peta_unik
+-    FROM JSON_TABLE(p_peta,'$[*]' COLUMNS(
+-         kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
+-         kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR)) AS mp;
+-    IF v_peta_n<>v_peta_unik THEN
+-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Pemetaan kelas asal berulang';
+-    END IF;
+-    -- Sumber dianggap layak bila keputusan terbaru di RKM untuk semester 2 adalah Y
+-    -- dan siswa mempunyai penempatan asal yang dapat dipetakan.
+-    SELECT COUNT(*) INTO v_total FROM t_naikkelas nk
+-      WHERE nk.ta=p_tasm_asal AND nk.naik='Y'
+-        AND nk.id=(SELECT MAX(n2.id) FROM t_naikkelas n2
+-                   WHERE n2.id_siswa=nk.id_siswa AND n2.ta=nk.ta)
+-        AND EXISTS (SELECT 1 FROM t_kelas_siswa ks
+-                    WHERE ks.id_siswa=nk.id_siswa AND ks.ta=fn_ta_dari_tasm(p_tasm_asal));
+-    IF v_total=0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Tidak ada siswa dengan keputusan naik Y dan kelas asal'; END IF;
+-    SELECT COUNT(*) INTO v_masalah FROM t_naikkelas nk
+-    JOIN t_kelas_siswa ks ON ks.id_siswa=nk.id_siswa
+-       AND ks.ta=fn_ta_dari_tasm(p_tasm_asal)
+-       AND ks.id=(SELECT MAX(y.id) FROM t_kelas_siswa y
+-                  WHERE y.id_siswa=nk.id_siswa AND y.ta=fn_ta_dari_tasm(p_tasm_asal))
+-    LEFT JOIN JSON_TABLE(p_peta,'$[*]' COLUMNS(
+-        kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
+-        kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
+-        )) AS mp ON mp.kelas_asal=ks.id_kelas
+-    LEFT JOIN m_kelas kt ON kt.id=mp.kelas_tujuan
+-    WHERE nk.ta=p_tasm_asal AND nk.naik='Y'
+-      AND nk.id=(SELECT MAX(n2.id) FROM t_naikkelas n2
+-                 WHERE n2.id_siswa=nk.id_siswa AND n2.ta=nk.ta)
+-      AND (mp.kelas_tujuan IS NULL OR kt.id IS NULL OR
+-           EXISTS(SELECT 1 FROM t_kelas_siswa x
+-                  WHERE x.id_siswa=nk.id_siswa AND x.ta=p_ta_tujuan));
+-    IF v_masalah>0 THEN
+-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Ada siswa belum dipetakan, tujuan tidak ada, atau sudah ditempatkan';
+-    END IF;
+-    INSERT INTO t_kelas_siswa(id_kelas,id_siswa,ta)
+-    SELECT mp.kelas_tujuan,nk.id_siswa,p_ta_tujuan
+-    FROM t_naikkelas nk
+-    JOIN t_kelas_siswa ks ON ks.id_siswa=nk.id_siswa
+-       AND ks.ta=fn_ta_dari_tasm(p_tasm_asal)
+-       AND ks.id=(SELECT MAX(y.id) FROM t_kelas_siswa y
+-                  WHERE y.id_siswa=nk.id_siswa AND y.ta=fn_ta_dari_tasm(p_tasm_asal))
+-    JOIN JSON_TABLE(p_peta,'$[*]' COLUMNS(
+-        kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
+-        kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
+-        )) AS mp ON mp.kelas_asal=ks.id_kelas
+-    JOIN m_kelas kt ON kt.id=mp.kelas_tujuan
+-    WHERE nk.ta=p_tasm_asal AND nk.naik='Y'
+-      AND nk.id=(SELECT MAX(n2.id) FROM t_naikkelas n2
+-                 WHERE n2.id_siswa=nk.id_siswa AND n2.ta=nk.ta);
+-    SET v_disimpan=ROW_COUNT();
+-    IF v_disimpan<>v_total THEN
+-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Jumlah insert kenaikan tidak cocok; rollback';
+-    END IF;
+-    COMMIT;
+-    DO RELEASE_LOCK(v_nama_lock);
+-    SELECT v_disimpan AS siswa_ditempatkan,p_ta_tujuan AS tahun_tujuan;
+-END
+-SIAKAD_SQL_TEXT
++            file_get_contents(database_path('sql/kenaikan_kelas/sp_kenaikan_kelas_commit.sql'))
+         );
+     }
+ 
+diff --git a/database/migrations/maintenance/2026_11_29_000001_update_kenaikan_kelas_procedures.php b/database/migrations/maintenance/2026_11_29_000001_update_kenaikan_kelas_procedures.php
+new file mode 100644
+index 0000000..98dfc48
+--- /dev/null
++++ b/database/migrations/maintenance/2026_11_29_000001_update_kenaikan_kelas_procedures.php
+@@ -0,0 +1,34 @@
++<?php
++
++use Illuminate\Database\Migrations\Migration;
++use Illuminate\Support\Facades\DB;
++
++return new class extends Migration
++{
++    public function up(): void
++    {
++        $db = DB::connection('mysql');
++        if ($db->getDriverName() !== 'mysql') {
++            throw new RuntimeException('Pembaruan prosedur kenaikan kelas memerlukan koneksi mysql.');
++        }
++
++        $definitions = [];
++        foreach (['sp_kenaikan_kelas_pratinjau', 'sp_kenaikan_kelas_commit'] as $name) {
++            $definition = file_get_contents(database_path("sql/kenaikan_kelas/{$name}.sql"));
++            if ($definition === false || trim($definition) === '') {
++                throw new RuntimeException("Definisi prosedur {$name} tidak ditemukan.");
++            }
++            $definitions[$name] = $definition;
++        }
++
++        foreach ($definitions as $name => $definition) {
++            $db->unprepared("DROP PROCEDURE IF EXISTS `{$name}`");
++            $db->unprepared($definition);
 +        }
 +    }
- }
++
++    public function down(): void
++    {
++        // Pulihkan definisi sebelumnya dari cadangan database jika diperlukan.
++    }
++};
+diff --git a/database/sql/kenaikan_kelas/sp_kenaikan_kelas_commit.sql b/database/sql/kenaikan_kelas/sp_kenaikan_kelas_commit.sql
+new file mode 100644
+index 0000000..82c7b9b
+--- /dev/null
++++ b/database/sql/kenaikan_kelas/sp_kenaikan_kelas_commit.sql
+@@ -0,0 +1,107 @@
++CREATE PROCEDURE `sp_kenaikan_kelas_commit`(
++    IN p_tasm_asal VARCHAR(5),IN p_ta_tujuan SMALLINT UNSIGNED,
++    IN p_peta JSON,IN p_konfirmasi TINYINT)
++SQL SECURITY DEFINER MODIFIES SQL DATA
++BEGIN
++    DECLARE v_lock INT DEFAULT 0;
++    DECLARE v_nama_lock VARCHAR(64);
++    DECLARE v_total INT DEFAULT 0;
++    DECLARE v_peta_n INT DEFAULT 0;
++    DECLARE v_peta_unik INT DEFAULT 0;
++    DECLARE v_masalah INT DEFAULT 0;
++    DECLARE v_disimpan INT DEFAULT 0;
++    DECLARE EXIT HANDLER FOR SQLEXCEPTION
++    BEGIN
++        ROLLBACK;
++        IF v_lock=1 THEN DO RELEASE_LOCK(v_nama_lock); END IF;
++        RESIGNAL;
++    END;
++    IF p_konfirmasi IS NULL OR p_konfirmasi<>1 THEN
++        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Konfirmasi admin wajib sebelum commit kenaikan';
++    END IF;
++    IF p_tasm_asal IS NULL OR p_tasm_asal NOT REGEXP '^[0-9]{4}2$' OR
++       p_ta_tujuan IS NULL OR p_ta_tujuan<>fn_ta_dari_tasm(p_tasm_asal)+1 OR
++       p_peta IS NULL OR JSON_TYPE(p_peta)<>'ARRAY' OR JSON_LENGTH(p_peta)=0 THEN
++        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Periode/JSON peta kenaikan tidak valid';
++    END IF;
++    SET v_nama_lock=CONCAT('siakad:penempatan:',p_ta_tujuan);
++    SELECT GET_LOCK(v_nama_lock,5) INTO v_lock;
++    IF v_lock IS NULL OR v_lock<>1 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Penempatan tahun tujuan sedang diproses'; END IF;
++    START TRANSACTION;
++    SELECT COUNT(*),COUNT(DISTINCT mp.kelas_asal) INTO v_peta_n,v_peta_unik
++    FROM JSON_TABLE(p_peta,'$[*]' COLUMNS(
++         kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
++         kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR)) AS mp;
++    IF v_peta_n<>v_peta_unik THEN
++        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Pemetaan kelas asal berulang';
++    END IF;
++    IF EXISTS (
++        SELECT 1
++        FROM JSON_TABLE(p_peta,'$[*]' COLUMNS(
++            kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
++            kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
++        )) AS mp
++        LEFT JOIN m_kelas ka ON ka.id=mp.kelas_asal
++        LEFT JOIN m_kelas kt ON kt.id=mp.kelas_tujuan
++        WHERE ka.tingkat IS NULL OR ka.tingkat NOT IN (7,8)
++           OR (kt.id IS NOT NULL AND (kt.tingkat IS NULL OR kt.tingkat<>ka.tingkat+1))
++    ) THEN
++        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Rombel asal harus tingkat 7 atau 8 dan tujuan harus setingkat lebih tinggi';
++    END IF;
++    SELECT COUNT(*) INTO v_total FROM t_naikkelas nk
++    JOIN m_siswa s ON s.id=nk.id_siswa AND s.stat_data<>'M'
++    JOIN t_kelas_siswa ks ON ks.id_siswa=nk.id_siswa
++       AND ks.ta=fn_ta_dari_tasm(p_tasm_asal)
++       AND ks.id=(SELECT MAX(y.id) FROM t_kelas_siswa y
++                  WHERE y.id_siswa=nk.id_siswa AND y.ta=fn_ta_dari_tasm(p_tasm_asal))
++    JOIN m_kelas ka ON ka.id=ks.id_kelas AND ka.tingkat IN (7,8)
++    WHERE nk.ta=p_tasm_asal AND nk.naik='Y'
++      AND nk.id=(SELECT MAX(n2.id) FROM t_naikkelas n2
++                 WHERE n2.id_siswa=nk.id_siswa AND n2.ta=nk.ta);
++    IF v_total=0 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Tidak ada siswa dengan keputusan naik Y dan kelas asal'; END IF;
++    SELECT COUNT(*) INTO v_masalah FROM t_naikkelas nk
++    JOIN m_siswa s ON s.id=nk.id_siswa AND s.stat_data<>'M'
++    JOIN t_kelas_siswa ks ON ks.id_siswa=nk.id_siswa
++       AND ks.ta=fn_ta_dari_tasm(p_tasm_asal)
++       AND ks.id=(SELECT MAX(y.id) FROM t_kelas_siswa y
++                  WHERE y.id_siswa=nk.id_siswa AND y.ta=fn_ta_dari_tasm(p_tasm_asal))
++    JOIN m_kelas ka ON ka.id=ks.id_kelas AND ka.tingkat IN (7,8)
++    LEFT JOIN JSON_TABLE(p_peta,'$[*]' COLUMNS(
++        kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
++        kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
++        )) AS mp ON mp.kelas_asal=ks.id_kelas
++    LEFT JOIN m_kelas kt ON kt.id=mp.kelas_tujuan
++    WHERE nk.ta=p_tasm_asal AND nk.naik='Y'
++      AND nk.id=(SELECT MAX(n2.id) FROM t_naikkelas n2
++                 WHERE n2.id_siswa=nk.id_siswa AND n2.ta=nk.ta)
++      AND (mp.kelas_tujuan IS NULL OR kt.id IS NULL OR
++           EXISTS(SELECT 1 FROM t_kelas_siswa x
++                  WHERE x.id_siswa=nk.id_siswa AND x.ta=p_ta_tujuan));
++    IF v_masalah>0 THEN
++        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Ada siswa belum dipetakan, tujuan tidak ada, atau sudah ditempatkan';
++    END IF;
++    INSERT INTO t_kelas_siswa(id_kelas,id_siswa,ta)
++    SELECT mp.kelas_tujuan,nk.id_siswa,p_ta_tujuan
++    FROM t_naikkelas nk
++    JOIN m_siswa s ON s.id=nk.id_siswa AND s.stat_data<>'M'
++    JOIN t_kelas_siswa ks ON ks.id_siswa=nk.id_siswa
++       AND ks.ta=fn_ta_dari_tasm(p_tasm_asal)
++       AND ks.id=(SELECT MAX(y.id) FROM t_kelas_siswa y
++                  WHERE y.id_siswa=nk.id_siswa AND y.ta=fn_ta_dari_tasm(p_tasm_asal))
++    JOIN m_kelas ka ON ka.id=ks.id_kelas AND ka.tingkat IN (7,8)
++    JOIN JSON_TABLE(p_peta,'$[*]' COLUMNS(
++        kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
++        kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
++        )) AS mp ON mp.kelas_asal=ks.id_kelas
++    JOIN m_kelas kt ON kt.id=mp.kelas_tujuan
++    WHERE nk.ta=p_tasm_asal AND nk.naik='Y'
++      AND nk.id=(SELECT MAX(n2.id) FROM t_naikkelas n2
++                 WHERE n2.id_siswa=nk.id_siswa AND n2.ta=nk.ta);
++    SET v_disimpan=ROW_COUNT();
++    IF v_disimpan<>v_total THEN
++        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Jumlah insert kenaikan tidak cocok; rollback';
++    END IF;
++    COMMIT;
++    DO RELEASE_LOCK(v_nama_lock);
++    SELECT v_disimpan AS siswa_ditempatkan,p_ta_tujuan AS tahun_tujuan;
++END
+diff --git a/database/sql/kenaikan_kelas/sp_kenaikan_kelas_pratinjau.sql b/database/sql/kenaikan_kelas/sp_kenaikan_kelas_pratinjau.sql
+new file mode 100644
+index 0000000..e8a61a4
+--- /dev/null
++++ b/database/sql/kenaikan_kelas/sp_kenaikan_kelas_pratinjau.sql
+@@ -0,0 +1,56 @@
++CREATE PROCEDURE `sp_kenaikan_kelas_pratinjau`(
++    IN p_tasm_asal VARCHAR(5),IN p_ta_tujuan SMALLINT UNSIGNED,IN p_peta JSON)
++SQL SECURITY DEFINER READS SQL DATA
++BEGIN
++    DECLARE v_total INT DEFAULT 0;
++    DECLARE v_distinct INT DEFAULT 0;
++    IF p_tasm_asal IS NULL OR p_tasm_asal NOT REGEXP '^[0-9]{4}2$' OR
++       p_ta_tujuan IS NULL OR p_ta_tujuan<>fn_ta_dari_tasm(p_tasm_asal)+1 OR
++       p_peta IS NULL OR JSON_TYPE(p_peta)<>'ARRAY' OR JSON_LENGTH(p_peta)=0 THEN
++        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Periode/JSON peta kenaikan tidak valid';
++    END IF;
++    SELECT COUNT(*),COUNT(DISTINCT mp.kelas_asal) INTO v_total,v_distinct
++      FROM JSON_TABLE(p_peta,'$[*]' COLUMNS(
++           kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
++           kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
++           )) AS mp;
++    IF v_total<>v_distinct THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Ada kelas asal berulang dalam JSON peta'; END IF;
++    IF EXISTS (
++        SELECT 1
++        FROM JSON_TABLE(p_peta,'$[*]' COLUMNS(
++            kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
++            kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
++        )) AS mp
++        LEFT JOIN m_kelas ka ON ka.id=mp.kelas_asal
++        LEFT JOIN m_kelas kt ON kt.id=mp.kelas_tujuan
++        WHERE ka.tingkat IS NULL OR ka.tingkat NOT IN (7,8)
++           OR (kt.id IS NOT NULL AND (kt.tingkat IS NULL OR kt.tingkat<>ka.tingkat+1))
++    ) THEN
++        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Rombel asal harus tingkat 7 atau 8 dan tujuan harus setingkat lebih tinggi';
++    END IF;
++    SELECT nk.id_siswa,s.nama,ks.id_kelas AS kelas_asal,
++           mp.kelas_tujuan AS kelas_tujuan,
++           CASE
++             WHEN mp.kelas_tujuan IS NULL THEN 'BELUM_DIPETAKAN'
++             WHEN k_tujuan.id IS NULL THEN 'KELAS_TUJUAN_TIDAK_ADA'
++             WHEN EXISTS(SELECT 1 FROM t_kelas_siswa x WHERE x.id_siswa=nk.id_siswa AND x.ta=p_ta_tujuan)
++                  THEN 'SUDAH_DITEMPATKAN'
++             ELSE 'SIAP'
++           END AS status_pratinjau
++    FROM t_naikkelas nk
++    JOIN m_siswa s ON s.id=nk.id_siswa
++    JOIN t_kelas_siswa ks ON ks.id_siswa=nk.id_siswa
++         AND ks.ta=fn_ta_dari_tasm(p_tasm_asal)
++         AND ks.id=(SELECT MAX(y.id) FROM t_kelas_siswa y
++                    WHERE y.id_siswa=nk.id_siswa AND y.ta=fn_ta_dari_tasm(p_tasm_asal))
++    JOIN m_kelas ka ON ka.id=ks.id_kelas AND ka.tingkat IN (7,8)
++    LEFT JOIN JSON_TABLE(p_peta,'$[*]' COLUMNS(
++        kelas_asal INT PATH '$.kelas_asal' ERROR ON EMPTY ERROR ON ERROR,
++        kelas_tujuan INT PATH '$.kelas_tujuan' ERROR ON EMPTY ERROR ON ERROR
++        )) AS mp ON mp.kelas_asal=ks.id_kelas
++    LEFT JOIN m_kelas k_tujuan ON k_tujuan.id=mp.kelas_tujuan
++    WHERE nk.ta=p_tasm_asal AND nk.naik='Y' AND s.stat_data<>'M'
++      AND nk.id=(SELECT MAX(n2.id) FROM t_naikkelas n2
++                 WHERE n2.id_siswa=nk.id_siswa AND n2.ta=nk.ta)
++    ORDER BY ks.id_kelas,s.nama,nk.id_siswa;
++END
+diff --git a/routes/web.php b/routes/web.php
+index 5e03ca6..d08bb6f 100644
+--- a/routes/web.php
++++ b/routes/web.php
+@@ -496,6 +496,8 @@
+             Route::get('/jadwal/penugasan-ajax', [\App\Http\Controllers\Admin\AdminJadwalController::class, 'getPenugasanByKelas'])->name('jadwal.penugasan-ajax');
+ 
+             Route::get('/kenaikan', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'index'])->name('kenaikan');
++            Route::post('/kenaikan/pratinjau', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'pratinjau'])->name('kenaikan.pratinjau');
++            Route::post('/kenaikan/commit', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'commit'])->name('kenaikan.commit');
+             Route::post('/kenaikan/eksekusi', [\App\Http\Controllers\Admin\AdminKenaikanKelasController::class, 'eksekusi'])->name('kenaikan.eksekusi');
+ 
+             Route::get('/absensi', [\App\Http\Controllers\Admin\AdminPemantauanAbsensiController::class, 'index'])->name('absensi');

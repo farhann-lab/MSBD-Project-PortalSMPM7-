@@ -46,7 +46,6 @@ class AdminDashboardLayoutTest extends TestCase
         $response->assertSee('2026/2027 Semester 1');
         $response->assertSee('SIAKAD Aman');
         $response->assertSee('admin_test');
-        $response->assertSee('Pemberitahuan Sistem');
         $response->assertSee('Keluar dari SIAKAD');
 
         // Main Workspace Verifications (DESIGN.md Section 10.1: Guru, Siswa, Kelas, Mapel, Tahun Ajaran)

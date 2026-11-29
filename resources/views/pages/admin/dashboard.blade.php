@@ -130,7 +130,7 @@
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                        <a href="#siswa-impor" class="p-4 rounded-2xl border border-border-soft hover:border-forest/40 hover:bg-soft/70 transition-all flex items-start gap-3.5 group">
+                        <a href="{{ route('admin.master.siswa.index') }}#alur-impor-siswa" class="p-4 rounded-2xl border border-border-soft hover:border-forest/40 hover:bg-soft/70 transition-all flex items-start gap-3.5 group">
                             <div class="w-10 h-10 rounded-xl bg-forest text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform shadow-xs">
                                 <x-icon name="user-plus" class="w-5 h-5" />
                             </div>
@@ -140,7 +140,7 @@
                             </div>
                         </a>
 
-                        <a href="#berita-baru" class="p-4 rounded-2xl border border-border-soft hover:border-forest/40 hover:bg-soft/70 transition-all flex items-start gap-3.5 group">
+                        <a href="{{ route('admin.cms.berita.create') }}" class="p-4 rounded-2xl border border-border-soft hover:border-forest/40 hover:bg-soft/70 transition-all flex items-start gap-3.5 group">
                             <div class="w-10 h-10 rounded-xl bg-forest text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform shadow-xs">
                                 <x-icon name="newspaper" class="w-5 h-5" />
                             </div>
@@ -150,7 +150,7 @@
                             </div>
                         </a>
 
-                        <a href="#penugasan-guru" class="p-4 rounded-2xl border border-border-soft hover:border-forest/40 hover:bg-soft/70 transition-all flex items-start gap-3.5 group">
+                        <a href="{{ route('admin.master.penugasan.index') }}" class="p-4 rounded-2xl border border-border-soft hover:border-forest/40 hover:bg-soft/70 transition-all flex items-start gap-3.5 group">
                             <div class="w-10 h-10 rounded-xl bg-forest text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform shadow-xs">
                                 <x-icon name="clipboard-check" class="w-5 h-5" />
                             </div>
@@ -160,7 +160,7 @@
                             </div>
                         </a>
 
-                        <a href="#reset-password" class="p-4 rounded-2xl border border-border-soft hover:border-forest/40 hover:bg-soft/70 transition-all flex items-start gap-3.5 group">
+                        <a href="{{ route('admin.sistem.reset-password') }}" class="p-4 rounded-2xl border border-border-soft hover:border-forest/40 hover:bg-soft/70 transition-all flex items-start gap-3.5 group">
                             <div class="w-10 h-10 rounded-xl bg-forest text-white flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform shadow-xs">
                                 <x-icon name="key" class="w-5 h-5" />
                             </div>

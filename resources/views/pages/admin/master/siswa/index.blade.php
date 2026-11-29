@@ -174,7 +174,7 @@
         @endif
 
         <!-- Excel Staging Import Section (DESIGN.md 11.2: Unduh Template, Unggah File, Hasil Validasi, Konfirmasi) -->
-        <div class="p-6 rounded-3xl bg-linear-to-br from-white to-emerald-50/40 border border-emerald-200/80 shadow-xs space-y-4">
+        <div id="alur-impor-siswa" class="p-6 rounded-3xl bg-linear-to-br from-white to-emerald-50/40 border border-emerald-200/80 shadow-xs space-y-4">
             <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2.5">
                     <div class="w-8 h-8 rounded-xl bg-forest text-white flex items-center justify-center">

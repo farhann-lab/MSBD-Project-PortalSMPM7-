@@ -68,7 +68,7 @@ class AuthenticationTest extends TestCase
         $response->assertSee('SIAKAD SMP Muhammadiyah 7');
         $response->assertSee('Username / Nomor Induk');
         $response->assertSee('name="password"', false);
-        $response->assertSee('role="tablist"', false);
+        $response->assertSee('id="submit-login-btn"', false);
     }
 
     /**

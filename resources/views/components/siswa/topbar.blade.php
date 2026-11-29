@@ -69,47 +69,6 @@
 
             <div class="h-6 w-px bg-border-soft hidden md:block"></div>
 
-            <!-- Notifications Shortcut -->
-            <div class="relative" id="siswa-notifications-dropdown">
-                <button 
-                    type="button" 
-                    id="siswa-notif-btn"
-                    class="w-10 h-10 rounded-xl bg-soft/70 hover:bg-soft border border-border-soft flex items-center justify-center text-darkgreen/80 hover:text-darkgreen focus:outline-hidden focus:ring-2 focus:ring-forest transition-colors relative cursor-pointer"
-                    aria-label="Pemberitahuan Siswa"
-                    aria-expanded="false"
-                >
-                    <x-icon name="bell" class="w-4 h-4" />
-                    <span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white"></span>
-                </button>
-
-                <!-- Notifications Flyout -->
-                <div 
-                    id="siswa-notif-menu" 
-                    class="hidden absolute right-0 mt-2.5 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-border-soft p-4 z-50 animate-in fade-in zoom-in-95 duration-150"
-                >
-                    <div class="flex items-center justify-between pb-3 border-b border-border-soft">
-                        <div class="flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-forest"></span>
-                            <h2 class="text-sm font-bold text-darkgreen">Pemberitahuan Kelas</h2>
-                        </div>
-                        <span class="px-2 py-0.5 rounded-full bg-forest/10 text-forest text-[11px] font-bold">1 Baru</span>
-                    </div>
-
-                    <div class="py-2.5 space-y-2">
-                        <div class="flex items-start gap-3 p-3 rounded-xl bg-soft/60 hover:bg-soft transition-colors border border-border-soft/40">
-                            <span class="w-8 h-8 rounded-lg bg-forest/10 text-forest flex items-center justify-center shrink-0">
-                                <x-icon name="book-open" class="w-4 h-4" />
-                            </span>
-                            <div class="flex-1 min-w-0">
-                                <p class="text-xs font-bold text-darkgreen">Materi Baru: IPA Terpadu</p>
-                                <p class="text-[11px] text-muted-text mt-0.5 leading-relaxed">Bpk. Budi Santoso mengunggah modul Sistem Gerak Manusia.</p>
-                                <span class="text-[10px] text-muted-text/80 font-medium mt-1 inline-block">2 jam yang lalu</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
             <!-- Profile Menu Dropdown -->
             <div class="relative" id="siswa-profile-dropdown">
                 <button 
@@ -174,20 +133,6 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', () => {
-        // Toggle Notifications Dropdown
-        const notifBtn = document.getElementById('siswa-notif-btn');
-        const notifMenu = document.getElementById('siswa-notif-menu');
-        if (notifBtn && notifMenu) {
-            notifBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const isHidden = notifMenu.classList.contains('hidden');
-                notifMenu.classList.toggle('hidden');
-                notifBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
-                const profileMenu = document.getElementById('siswa-profile-menu');
-                if (profileMenu) profileMenu.classList.add('hidden');
-            });
-        }
-
         // Toggle Profile Dropdown
         const profileBtn = document.getElementById('siswa-profile-btn');
         const profileMenu = document.getElementById('siswa-profile-menu');
@@ -197,13 +142,11 @@
                 const isHidden = profileMenu.classList.contains('hidden');
                 profileMenu.classList.toggle('hidden');
                 profileBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
-                if (notifMenu) notifMenu.classList.add('hidden');
             });
         }
 
         // Close dropdowns on outside click
         document.addEventListener('click', () => {
-            if (notifMenu) notifMenu.classList.add('hidden');
             if (profileMenu) profileMenu.classList.add('hidden');
         });
     });

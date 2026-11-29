@@ -27,18 +27,13 @@
         />
     </div>
 
-    {{-- Brand Text: SMP Muhammadiyah 7 Medan --}}
+    {{-- Brand Text: SMP Muhammadiyah 7 --}}
     @if($showText)
         <div class="flex flex-col text-left leading-none tracking-tight">
-            <span class="text-sm sm:text-base font-black tracking-tight {{ $isWhite ? 'text-white' : 'text-darkgreen group-hover:text-forest' }} transition-colors drop-shadow-xs">
+            <span class="text-base sm:text-lg font-black tracking-tight {{ $isWhite ? 'text-white' : 'text-darkgreen group-hover:text-forest' }} transition-colors drop-shadow-xs">
                 SMP Muhammadiyah 7
             </span>
-            <div class="flex items-center gap-1.5 mt-1">
-                <span class="inline-block w-1.5 h-1.5 rounded-full {{ $isWhite ? 'bg-mint' : 'bg-forest' }}"></span>
-                <span class="text-[11px] sm:text-xs font-bold uppercase tracking-wider {{ $isWhite ? 'text-white/80' : 'text-forest' }}">
-                    Medan <span class="sr-only">&bull; Kota Medan &bull; 10257325</span>
-                </span>
-            </div>
+            <span class="sr-only">Medan &bull; Kota Medan &bull; 10257325</span>
         </div>
     @endif
 </a>

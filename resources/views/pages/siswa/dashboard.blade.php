@@ -12,7 +12,7 @@
                 <span>Tahun Ajaran {{ $taAktif }} &bull; Semester {{ $tasmAktif }}</span>
             </div>
             <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight mb-2">
-                Assalamu'alaikum, {{ $siswa->nama ?? auth()->user()->username }}! 👋
+                Assalamu'alaikum, {{ $siswa->nama ?? auth()->user()->username }}! 
             </h1>
             <p class="text-white/80 text-xs sm:text-sm leading-relaxed">
                 Selamat datang di portal akademik Anda. Anda terdaftar aktif di <strong class="text-white">Kelas {{ $kelasNama }}</strong> 

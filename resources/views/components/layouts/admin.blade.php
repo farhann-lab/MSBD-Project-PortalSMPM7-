@@ -5,7 +5,7 @@
 ])
 
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full bg-soft">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="h-full bg-soft scroll-smooth">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -151,19 +151,15 @@
             setupDropdown('admin-profile-btn', 'admin-profile-menu');
 
             function closeAllDropdowns() {
-                const notifMenu = document.getElementById('admin-notif-menu');
-                const notifBtn = document.getElementById('admin-notif-btn');
                 const profileMenu = document.getElementById('admin-profile-menu');
                 const profileBtn = document.getElementById('admin-profile-btn');
 
-                if (notifMenu) notifMenu.classList.add('hidden');
-                if (notifBtn) notifBtn.setAttribute('aria-expanded', 'false');
                 if (profileMenu) profileMenu.classList.add('hidden');
                 if (profileBtn) profileBtn.setAttribute('aria-expanded', 'false');
             }
 
             document.addEventListener('click', function (e) {
-                if (!e.target.closest('#admin-notifications-dropdown') && !e.target.closest('#admin-profile-dropdown')) {
+                if (!e.target.closest('#admin-profile-dropdown')) {
                     closeAllDropdowns();
                 }
             });

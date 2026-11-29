@@ -64,52 +64,6 @@
 
             <div class="h-6 w-px bg-border-soft hidden md:block"></div>
 
-            <!-- Notifications Dropdown -->
-            <div class="relative" id="admin-notifications-dropdown">
-                <button 
-                    type="button" 
-                    id="admin-notif-btn"
-                    class="w-10 h-10 rounded-xl bg-soft/70 hover:bg-soft border border-border-soft flex items-center justify-center text-darkgreen/80 hover:text-darkgreen focus:outline-hidden focus:ring-2 focus:ring-forest transition-colors relative cursor-pointer"
-                    aria-label="Pemberitahuan Sistem"
-                    aria-expanded="false"
-                >
-                    <x-icon name="bell" class="w-4 h-4" />
-                    <span class="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-white"></span>
-                </button>
-
-                <!-- Notifications Flyout -->
-                <div 
-                    id="admin-notif-menu" 
-                    class="hidden absolute right-0 mt-2.5 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-border-soft p-4 z-50 animate-in fade-in zoom-in-95 duration-150"
-                >
-                    <div class="flex items-center justify-between pb-3 border-b border-border-soft">
-                        <div class="flex items-center gap-2">
-                            <span class="w-2 h-2 rounded-full bg-forest"></span>
-                            <span class="font-bold text-sm text-darkgreen">Pemberitahuan Sistem</span>
-                        </div>
-                        <span class="text-[11px] px-2 py-0.5 rounded-full bg-forest/10 text-forest font-bold">2 Baru</span>
-                    </div>
-                    <div class="py-2.5 space-y-2">
-                        <div class="p-3 rounded-xl bg-soft/60 hover:bg-soft transition-colors flex items-start gap-3 text-xs border border-border-soft/40">
-                            <span class="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0"></span>
-                            <div>
-                                <p class="font-bold text-darkgreen">Tahun Ajaran 2026/2027 Aktif</p>
-                                <p class="text-muted-text text-[11px] mt-0.5 leading-relaxed">Konfigurasi semester ganjil telah tersinkronisasi otomatis.</p>
-                                <span class="text-[10px] text-muted-text/80 mt-1 block">1 jam lalu</span>
-                            </div>
-                        </div>
-                        <div class="p-3 rounded-xl bg-soft/60 hover:bg-soft transition-colors flex items-start gap-3 text-xs border border-border-soft/40">
-                            <span class="w-2 h-2 rounded-full bg-amber-500 mt-1.5 shrink-0"></span>
-                            <div>
-                                <p class="font-bold text-darkgreen">Pembaruan Absensi Harian</p>
-                                <p class="text-muted-text text-[11px] mt-0.5 leading-relaxed">10 Rombel siap dipantau kehadirannya hari ini.</p>
-                                <span class="text-[10px] text-muted-text/80 mt-1 block">2 jam lalu</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
             <!-- Profile Dropdown -->
             <div class="relative" id="admin-profile-dropdown">
                 <button 
@@ -184,20 +138,6 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', () => {
-        // Notif Toggle
-        const notifBtn = document.getElementById('admin-notif-btn');
-        const notifMenu = document.getElementById('admin-notif-menu');
-        if (notifBtn && notifMenu) {
-            notifBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                const isHidden = notifMenu.classList.contains('hidden');
-                notifMenu.classList.toggle('hidden');
-                notifBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
-                const profileMenu = document.getElementById('admin-profile-menu');
-                if (profileMenu) profileMenu.classList.add('hidden');
-            });
-        }
-
         // Profile Toggle
         const profileBtn = document.getElementById('admin-profile-btn');
         const profileMenu = document.getElementById('admin-profile-menu');
@@ -207,13 +147,11 @@
                 const isHidden = profileMenu.classList.contains('hidden');
                 profileMenu.classList.toggle('hidden');
                 profileBtn.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
-                if (notifMenu) notifMenu.classList.add('hidden');
             });
         }
 
         // Close on outside click
         document.addEventListener('click', () => {
-            if (notifMenu) notifMenu.classList.add('hidden');
             if (profileMenu) profileMenu.classList.add('hidden');
         });
     });

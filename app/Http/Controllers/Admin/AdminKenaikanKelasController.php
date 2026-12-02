@@ -157,7 +157,7 @@ class AdminKenaikanKelasController extends Controller
         $taTujuan = $taAsal === null ? null : $taAsal + 1;
         $kelas = Kelas::whereIn('tingkat', [7, 8, 9])->orderBy('tingkat')->orderBy('nama')->get()->keyBy('id');
         $petaKelas = $pratinjau['petaKelas'] ?? collect($request->old('peta_kelas', []))
-            ->filter(is_array(...))
+            ->filter(fn ($peta) => is_array($peta))
             ->map(fn (array $peta) => [
                 'kelas_asal' => is_scalar($peta['kelas_asal'] ?? null) ? $peta['kelas_asal'] : '',
                 'kelas_tujuan' => is_scalar($peta['kelas_tujuan'] ?? null) ? $peta['kelas_tujuan'] : '',

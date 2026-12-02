@@ -13,6 +13,8 @@ use App\Models\Pertemuan;
 use App\Models\Siswa;
 use App\Models\Tahun;
 use App\Models\User;
+use App\Support\StoredProcedureError;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -222,7 +224,7 @@ class GuruAbsensiSiswaTest extends TestCase
         $pertemuan->delete();
     }
 
-    public function test_guru_sees_which_attendance_was_saved_before_a_database_rejection(): void
+    public function test_guru_rejects_a_stale_roster_before_any_attendance_is_changed(): void
     {
         $pertemuan = Pertemuan::create([
             'jadwal_id' => $this->jadwal->id,
@@ -231,6 +233,11 @@ class GuruAbsensiSiswaTest extends TestCase
             'dibuat_oleh' => $this->guruUser->id,
         ]);
         $siswaLuar = Siswa::create(['nama' => 'Siswa Uji Luar Rombel Presensi', 'stat_data' => 'A']);
+        $siswaKedua = Siswa::create(['nama' => 'Siswa Uji Presensi Kedua', 'stat_data' => 'A']);
+        $siswaKedua->penempatanKelas()->create(['id_kelas' => $this->kelas->id, 'ta' => $this->taAktif]);
+        $kelasLain = Kelas::create(['nama' => 'Rombel Baru Uji Presensi', 'tingkat' => 7]);
+        $siswaLuar->penempatanKelas()->create(['id_kelas' => $this->kelas->id, 'ta' => $this->taAktif]);
+        $siswaLuar->penempatanKelas()->create(['id_kelas' => $kelasLain->id, 'ta' => $this->taAktif]);
         $route = route('guru.absensi.simpan', $pertemuan->id);
         $dataSiswa = ['pertemuan_id' => $pertemuan->id, 'id_siswa' => $this->siswa->id];
 
@@ -238,21 +245,53 @@ class GuruAbsensiSiswaTest extends TestCase
             $this->actingAs($this->guruUser)->post($route, [
                 'absensi' => [
                     $this->siswa->id => ['status' => 'H'],
+                    $siswaKedua->id => ['status' => 'S'],
+                ],
+            ])->assertSessionHas('success');
+            $waktuLama = '2026-01-01 10:00:00';
+            AbsensiSiswa::where('pertemuan_id', $pertemuan->id)->where('id_siswa', $siswaKedua->id)
+                ->update(['updated_at' => $waktuLama]);
+            $this->get(route('guru.absensi', ['jadwal_id' => $this->jadwal->id, 'pertemuan_id' => $pertemuan->id]))
+                ->assertOk()->assertDontSee($siswaLuar->nama);
+
+            try {
+                DB::statement('CALL sp_simpan_absensi_siswa(?, ?, ?, ?, ?)', [
+                    $pertemuan->id, $siswaLuar->id, $this->guruUser->id, 'A', null,
+                ]);
+                $this->fail('SP harus menolak penempatan lama di rombel pertemuan.');
+            } catch (QueryException $e) {
+                $this->assertSame('45000', $e->errorInfo[0]);
+                $this->assertSame('Siswa tidak terdaftar pada kelas pertemuan', StoredProcedureError::message($e, 'Presensi siswa gagal disimpan.', reportBindings: false));
+            }
+
+            $this->post($route, [
+                'absensi' => [
+                    $this->siswa->id => ['status' => 'I'],
                     $siswaLuar->id => ['status' => 'A'],
                 ],
-            ])->assertSessionHas('error', '1 presensi sudah tersimpan sebelum terjadi kendala. Siswa tidak terdaftar pada kelas pertemuan');
+            ])->assertSessionHas('error', 'Ada siswa yang sudah tidak terdaftar pada rombel pertemuan. Muat ulang daftar siswa sebelum menyimpan.');
 
             $this->assertDatabaseHas('siakad_absensi_siswa', $dataSiswa + ['status' => 'H']);
             $this->assertDatabaseMissing('siakad_absensi_siswa', ['pertemuan_id' => $pertemuan->id, 'id_siswa' => $siswaLuar->id]);
 
-            $this->post($route, ['absensi' => [$this->siswa->id => ['status' => 'I']]])
+            $this->post($route, ['absensi' => [
+                $this->siswa->id => ['status' => 'I'],
+                $siswaKedua->id => ['status' => 'S'],
+            ]])
                 ->assertSessionHas('success');
             $this->assertDatabaseHas('siakad_absensi_siswa', $dataSiswa + ['status' => 'I']);
             $this->assertSame(1, AbsensiSiswa::where($dataSiswa)->count());
+            $this->assertDatabaseHas('siakad_absensi_siswa', [
+                'pertemuan_id' => $pertemuan->id, 'id_siswa' => $siswaKedua->id, 'status' => 'S', 'updated_at' => $waktuLama,
+            ]);
         } finally {
             AbsensiSiswa::where('pertemuan_id', $pertemuan->id)->delete();
             $pertemuan->delete();
+            $siswaLuar->penempatanKelas()->delete();
             $siswaLuar->delete();
+            $siswaKedua->penempatanKelas()->delete();
+            $siswaKedua->delete();
+            $kelasLain->delete();
         }
     }
 }

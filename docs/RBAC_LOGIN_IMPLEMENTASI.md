@@ -6,7 +6,7 @@ Basis sumber: upload `MSBD-Project-PortalSMPM7-(2).zip` (snapshot proyek, 14–1
 
 1. Middleware `EnsureRole`: `role:admin`, `role:guru`, `role:siswa` serta pengecekan `is_active`.
 2. Route `/admin/*`, `/guru/*`, `/siswa/*` dan ketiga dashboard sekarang dilindungi. `AdminUtamaOnly` tetap aktif hanya pada manajemen admin.
-3. Lima koneksi MySQL untuk runtime RBAC: `mysql_auth`, `mysql_admin`, `mysql_guru`, `mysql_siswa`, `mysql_public` (`config/database.php`); pemilihan berdasarkan Auth user yang diverifikasi, bukan input HTTP.
+3. Koneksi MySQL untuk autentikasi dan role adalah `mysql_auth`, `mysql_admin`, `mysql_guru`, `mysql_siswa`, dan `mysql_public`. Presensi memakai koneksi layanan `mysql_absensi` setelah aplikasi memverifikasi guru pengampu.
 4. Model `User` memakai `mysql_auth` pada mode RBAC; model master/CMS operasional Admin memakai `mysql_admin`; model direktori publik memakai `mysql_public`.
 5. Saat RBAC aktif, koneksi **default** secara sengaja `mysql_public`, bukan root; query yang belum dialihkan gagal karena tidak memperoleh hak tulis. Perubahan ini hanya aktif setelah `SIAKAD_RBAC_ENABLED=true`.
 6. Form login, Hash::check, rate limiter, session, force password dipertahankan. Remember-me dinonaktifkan karena tabel `siakad_users` belum memiliki `remember_token`.
@@ -98,5 +98,6 @@ Lakukan push setelah semua tes lokal berhasil. Jangan commit kredensial, data si
 - **Tidak** ada koneksi ke database MySQL 8.0 asli, jadi pengujian SQL GRANT, login nyata, dan CRUD database belum dapat dinyatakan lulus.
 - PHPUnit tidak dapat dijalankan di lingkungan pemeriksaan karena extension `mbstring`, `dom`, dan `xmlwriter` tidak tersedia; `pdo_mysql` juga tidak tersedia. Jalankan `php artisan test` di Windows atau CI dengan PHP extensions lengkap.
 - Fitur materi/absensi Guru dan jadwal/absensi pribadi Siswa yang masih placeholder **tidak diaktifkan secara palsu**. Hak akses per orang perlu dijaga pada controller/policy dan SP; `GRANT SELECT` tidak membatasi baris data.
-- `sp_simpan_absensi_siswa` dan `sp_atur_akun` lama menerima ID aktor sebagai parameter: jangan memberikan `EXECUTE` kepada role rendah sebelum otorisasi pemanggil diperkuat.
+- Hak `EXECUTE` untuk `sp_simpan_absensi_siswa` diberikan kepada akun layanan presensi yang dipakai aplikasi. Role `mysql_guru` tetap memakai hak baca yang diperlukan dan tidak menerima `EXECUTE` untuk SP ini. Lihat [Konfigurasi koneksi presensi](GURU_WALI_KELAS_UJI.md#konfigurasi-koneksi-presensi).
+- `sp_atur_akun` menerima ID aktor sebagai parameter. Pertahankan pembatasan `EXECUTE` untuk role berhak rendah.
 - Status `stat_data` guru/siswa dan definisi `DEFINER=root@localhost` pada dump memerlukan audit sebelum produksi.

@@ -201,8 +201,8 @@
                                             @forelse($siswaRombel as $idx => $s)
                                                 @php
                                                     $existing = $absensiMap[$s->id] ?? null;
-                                                    $statusCurrent = $existing ? $existing->status : 'H';
-                                                    $ketCurrent = $existing ? $existing->keterangan : '';
+                                                    $statusCurrent = old("absensi.{$s->id}.status", $existing?->status ?? 'H');
+                                                    $ketCurrent = old("absensi.{$s->id}.keterangan", $existing?->keterangan ?? '');
                                                 @endphp
                                                 <tr class="hover:bg-soft/30 transition-colors">
                                                     <td class="py-3 px-4 font-bold text-forest">

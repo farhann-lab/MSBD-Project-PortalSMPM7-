@@ -55,63 +55,24 @@ class GuruSubmenuPagesTest extends TestCase
         $response->assertSee('Kelas Perwalian Anda');
     }
 
-    /**
-     * Test halaman Input Absensi Siswa dapat diakses dan merender form presensi.
-     */
-    public function test_absensi_siswa_page_renders_successfully(): void
+    public function test_absensi_siswa_rejects_a_guru_account_without_a_teacher_record_link(): void
     {
-        $response = $this->actingAs($this->guru)->get(route('guru.absensi'));
-
-        $response->assertStatus(200);
-        $response->assertSee('Input Absensi Peserta Didik');
-        $response->assertSee('Kelas Rombel');
-        $response->assertSee('Tandai Semua Hadir');
-        $response->assertSee('Ahmad Rizky Pratama');
-        $response->assertSee('Simpan Presensi Pertemuan');
+        $this->actingAs($this->guru)->get(route('guru.absensi'))->assertForbidden();
     }
 
-    /**
-     * Test halaman Daftar Siswa Perwalian dapat diakses dan merender data kelas VIII-B.
-     */
-    public function test_perwalian_siswa_page_renders_successfully(): void
+    public function test_perwalian_siswa_rejects_an_unassigned_guru(): void
     {
-        $response = $this->actingAs($this->guru)->get(route('guru.perwalian.siswa'));
-
-        $response->assertStatus(200);
-        $response->assertSee('Daftar Siswa Perwalian');
-        $response->assertSee('Perwalian Kelas VIII-B');
-        $response->assertSee('Ahmad Rizky Pratama');
-        $response->assertSee('Ketua Kelas');
-        $response->assertSee('32');
+        $this->actingAs($this->guru)->get(route('guru.perwalian.siswa'))->assertForbidden();
     }
 
-    /**
-     * Test halaman Pemantauan Absensi Kelas perwalian dapat diakses dan merender rekapitulasi.
-     */
-    public function test_perwalian_absensi_page_renders_successfully(): void
+    public function test_perwalian_absensi_rejects_an_unassigned_guru(): void
     {
-        $response = $this->actingAs($this->guru)->get(route('guru.perwalian.absensi'));
-
-        $response->assertStatus(200);
-        $response->assertSee('Pemantauan Absensi Kelas Perwalian');
-        $response->assertSee('Perhatian Wali Kelas');
-        $response->assertSee('Rekapitulasi Presensi Kumulatif Kelas VIII-B');
-        $response->assertSee('Bagas Wicaksono');
-        $response->assertSee('Perhatian BK');
+        $this->actingAs($this->guru)->get(route('guru.perwalian.absensi'))->assertForbidden();
     }
 
-    /**
-     * Test halaman Catatan Siswa / BK dapat diakses dan merender feed pembinaan.
-     */
-    public function test_perwalian_catatan_page_renders_successfully(): void
+    public function test_perwalian_catatan_placeholder_is_no_longer_routed(): void
     {
-        $response = $this->actingAs($this->guru)->get(route('guru.perwalian.catatan'));
-
-        $response->assertStatus(200);
-        $response->assertSee('Catatan Pembinaan Siswa &amp; Rekomendasi BK', false);
-        $response->assertSee('Tambah Catatan Pembinaan');
-        $response->assertSee('Koordinasi Ketidakhadiran 3 Hari Berturut-turut');
-        $response->assertSee('Juara 1 Olimpiade Matematika Tingkat Kota Medan');
+        $this->actingAs($this->guru)->get('/guru/perwalian/catatan')->assertNotFound();
     }
 
     /**

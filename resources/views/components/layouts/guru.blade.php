@@ -74,6 +74,7 @@
             
             <!-- Topbar Header Component Guru -->
             <x-guru.topbar 
+                :tasmAktif="$tasmAktif"
                 :title="$title" 
                 :breadcrumbs="$breadcrumbs" 
                 :isWaliKelas="$isWaliKelas" 

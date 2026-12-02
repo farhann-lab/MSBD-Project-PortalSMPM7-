@@ -27,6 +27,16 @@ class AdminAkunSatuanTest extends TestCase
             ]);
     }
 
+    public function test_user_management_links_to_student_and_teacher_account_workflows(): void
+    {
+        $this->actingAs($this->adminUser)->get(route('admin.sistem.pengguna'))
+            ->assertOk()
+            ->assertSee('Kelola Akun Siswa')
+            ->assertSee('href="' . route('admin.master.siswa.index') . '"', false)
+            ->assertSee('Kelola Akun Guru')
+            ->assertSee('href="' . route('admin.master.guru.index') . '"', false);
+    }
+
     public function test_admin_can_create_single_account_for_guru(): void
     {
         $guru = Guru::create([

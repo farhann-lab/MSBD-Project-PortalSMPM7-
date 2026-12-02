@@ -1,7 +1,7 @@
 @props([
     'activeMenu' => 'dashboard',
-    'isWaliKelas' => true,
-    'kelasPerwalian' => 'VIII-B',
+    'isWaliKelas' => false,
+    'kelasPerwalian' => null,
 ])
 
 @php
@@ -68,16 +68,9 @@
                 ],
                 [
                     'id' => 'wali-kelas-absensi',
-                    'label' => 'Pemantauan Absensi Kelas',
+                    'label' => 'Pemantauan Siswa Perwalian',
                     'icon' => 'chart-bar',
                     'route' => route('guru.perwalian.absensi'),
-                    'badge' => null,
-                ],
-                [
-                    'id' => 'wali-kelas-catatan',
-                    'label' => 'Catatan Siswa / BK',
-                    'icon' => 'clipboard-document-list',
-                    'route' => route('guru.perwalian.catatan'),
                     'badge' => null,
                 ],
             ],

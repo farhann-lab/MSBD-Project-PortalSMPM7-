@@ -7,6 +7,9 @@
     ]"
 >
     <div class="space-y-6">
+        @if(session('info'))
+            <p role="status" class="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">{{ session('info') }}</p>
+        @endif
 
         <!-- Header Action Card -->
         <div class="p-6 rounded-3xl bg-white border border-border-soft shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -75,12 +78,14 @@
                                     <span class="text-emerald-700">({{ count(session('batch_credentials')) }} Baru Dibuat)</span>
                                 @endif
                                 @if(session('batch_skipped'))
-                                    <span class="text-amber-700 text-xs font-normal">({{ count(session('batch_skipped')) }} Dilewati - Sudah Ada Akun)</span>
+                                    <span class="text-amber-700 text-xs font-normal">({{ count(session('batch_skipped')) }} Dilewati)</span>
                                 @endif
                             </h3>
-                            <p class="text-xs text-amber-800 font-medium">
-                                ⚠️ <strong>PENTING:</strong> Password sementara ini hanya ditampilkan satu kali demi keamanan! Harap unduh atau salin sebelum menutup halaman.
-                            </p>
+                            @if(session('batch_credentials'))
+                                <p class="text-xs text-amber-800 font-medium">
+                                    Unduh atau salin password sementara sebelum menutup halaman.
+                                </p>
+                            @endif
                         </div>
                     </div>
                     <div class="flex items-center gap-2">
@@ -135,9 +140,8 @@
                     <div class="mt-3 pt-3 border-t border-amber-200/80">
                         <div class="flex items-center justify-between mb-2">
                             <span class="text-xs font-bold text-amber-900">
-                                Daftar Siswa yang Dilewati ({{ count(session('batch_skipped')) }} Akun Sudah Terdaftar):
+                                Daftar Siswa yang Dilewati
                             </span>
-                            <span class="text-[11px] text-muted-text italic">Tidak dibuat ulang demi keamanan kredensial siswa eksisting</span>
                         </div>
                         <div class="overflow-x-auto max-h-40 overflow-y-auto rounded-xl border border-gray-200 bg-gray-50/50">
                             <table class="w-full text-left text-xs divide-y divide-gray-200">
@@ -323,7 +327,10 @@
                                     @else
                                         <button 
                                             type="button" 
-                                            onclick="openBuatAkunSiswaModal({{ $student->id }}, '{{ addslashes($student->nama) }}', '{{ $student->nis }}')"
+                                            onclick="openBuatAkunSiswaModal(this.dataset)"
+                                            data-endpoint="{{ route('admin.master.siswa.buat-akun', $student) }}"
+                                            data-nama="{{ $student->nama }}"
+                                            data-nis="{{ $student->nis }}"
                                             class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-forest hover:text-white border border-emerald-200 text-[11px] font-bold transition-colors"
                                             title="Buat Akun Satuan Siswa (Username: NIS)"
                                         >
@@ -337,7 +344,11 @@
                                         @if($student->user)
                                             <button 
                                                 type="button" 
-                                                onclick="openResetModal({{ $student->id }}, '{{ addslashes($student->nama) }}', '{{ $student->nis }}', '{{ $student->user->username ?? '' }}')"
+                                                onclick="openResetModal(this.dataset)"
+                                                data-endpoint="{{ route('admin.master.siswa.reset-password', $student) }}"
+                                                data-nama="{{ $student->nama }}"
+                                                data-nis="{{ $student->nis }}"
+                                                data-username="{{ $student->user->username }}"
                                                 class="p-1.5 rounded-lg text-muted-text hover:text-amber-600 hover:bg-amber-50 transition-colors" 
                                                 title="Reset Password Siswa"
                                             >
@@ -346,7 +357,10 @@
                                         @else
                                             <button 
                                                 type="button" 
-                                                onclick="openBuatAkunSiswaModal({{ $student->id }}, '{{ addslashes($student->nama) }}', '{{ $student->nis }}')"
+                                                onclick="openBuatAkunSiswaModal(this.dataset)"
+                                                data-endpoint="{{ route('admin.master.siswa.buat-akun', $student) }}"
+                                                data-nama="{{ $student->nama }}"
+                                                data-nis="{{ $student->nis }}"
                                                 class="p-1.5 rounded-lg text-muted-text hover:text-forest hover:bg-forest/10 transition-colors" 
                                                 title="Buat Akun Siswa Ini (NIS)"
                                             >
@@ -452,9 +466,8 @@
                 Username akun siswa otomatis menggunakan <strong>NIS (Nomor Induk Siswa)</strong>.
             </p>
 
-            <form id="formBuatAkunSiswa" onsubmit="submitBuatAkunSiswa(event)" class="space-y-4">
+            <form id="formBuatAkunSiswa" method="POST" onsubmit="submitBuatAkunSiswa(event)" class="space-y-4">
                 @csrf
-                <input type="hidden" id="buatAkunSiswaId" value="">
 
                 <div>
                     <label class="block text-xs font-bold text-darkgreen uppercase tracking-wider mb-1">
@@ -539,9 +552,8 @@
                 Masukkan password baru untuk akun siswa ini.
             </p>
 
-            <form id="formResetPasswordSiswa" onsubmit="submitResetPasswordSiswa(event)" class="mt-4 space-y-4">
+            <form id="formResetPasswordSiswa" method="POST" onsubmit="submitResetPasswordSiswa(event)" class="mt-4 space-y-4">
                 @csrf
-                <input type="hidden" id="resetSiswaId" value="">
 
                 <div>
                     <label class="block text-xs font-bold text-darkgreen uppercase tracking-wider mb-1">
@@ -581,8 +593,8 @@
             document.getElementById('modalGenerateMassal').classList.add('hidden');
         }
 
-        function openBuatAkunSiswaModal(siswaId, nama, nis) {
-            document.getElementById('buatAkunSiswaId').value = siswaId;
+        function openBuatAkunSiswaModal({ endpoint, nama, nis }) {
+            document.getElementById('formBuatAkunSiswa').action = endpoint;
             document.getElementById('modalBuatAkunSiswaTitle').textContent = `Buat Akun Siswa: ${nama}`;
             document.getElementById('buatAkunSiswaNisInput').value = nis;
             document.getElementById('buatAkunSiswaPasswordInput').value = '';
@@ -600,7 +612,7 @@
 
         async function submitBuatAkunSiswa(e) {
             e.preventDefault();
-            const siswaId = document.getElementById('buatAkunSiswaId').value;
+            const endpoint = e.currentTarget.action;
             const password = document.getElementById('buatAkunSiswaPasswordInput').value;
             const btn = document.getElementById('btnSubmitBuatAkunSiswa');
 
@@ -608,7 +620,7 @@
             btn.textContent = 'Membuat Akun...';
 
             try {
-                const response = await fetch(`/admin/master/siswa/${siswaId}/buat-akun`, {
+                const response = await fetch(endpoint, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -619,6 +631,11 @@
                         password: password ? password : null
                     })
                 });
+
+                if (response.status === 419) {
+                    alert('Sesi admin sudah kedaluwarsa. Muat ulang halaman sebelum membuat akun.');
+                    return;
+                }
 
                 const data = await response.json();
                 if (data.success) {
@@ -649,8 +666,8 @@
             location.reload();
         }
 
-        function openResetModal(siswaId, nama, nis, username) {
-            document.getElementById('resetSiswaId').value = siswaId;
+        function openResetModal({ endpoint, nama, nis, username }) {
+            document.getElementById('formResetPasswordSiswa').action = endpoint;
             document.getElementById('modalResetTitle').textContent = `Kata Sandi: ${nama}`;
             document.getElementById('modalResetSubtitle').textContent = username 
                 ? `Username: ${username} (NIS: ${nis}). Mengatur ulang password baru.`
@@ -666,7 +683,7 @@
 
         async function submitResetPasswordSiswa(e) {
             e.preventDefault();
-            const siswaId = document.getElementById('resetSiswaId').value;
+            const endpoint = e.currentTarget.action;
             const password = document.getElementById('newPasswordSiswaInput').value;
             const btn = document.getElementById('btnSubmitResetSiswa');
 
@@ -674,7 +691,7 @@
             btn.textContent = 'Menyimpan...';
 
             try {
-                const response = await fetch(`/admin/master/siswa/${siswaId}/reset-password`, {
+                const response = await fetch(endpoint, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -683,6 +700,11 @@
                     },
                     body: JSON.stringify({ password_baru: password })
                 });
+
+                if (response.status === 419) {
+                    alert('Sesi admin sudah kedaluwarsa. Muat ulang halaman sebelum mengatur ulang kata sandi.');
+                    return;
+                }
 
                 const data = await response.json();
                 if (data.success) {

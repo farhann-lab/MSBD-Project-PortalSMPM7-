@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\TestCase;
@@ -69,6 +70,30 @@ class AuthenticationTest extends TestCase
         $response->assertSee('Username / Nomor Induk');
         $response->assertSee('name="password"', false);
         $response->assertSee('id="submit-login-btn"', false);
+    }
+
+    public function test_expired_login_form_redirects_to_a_fresh_form(): void
+    {
+        $this->app->bind(ValidateCsrfToken::class, fn ($app) => new class($app, $app['encrypter']) extends ValidateCsrfToken
+        {
+            protected function runningUnitTests()
+            {
+                return false;
+            }
+        });
+
+        $this->withSession(['_token' => 'token-sesi-aktif'])->post(route('login.post'), [
+            '_token' => 'token-form-lama',
+            'username' => 'siswa_uji_sesi',
+            'password' => 'sandi-uji',
+        ])->assertRedirect(route('login'))
+            ->assertSessionHas('status', 'Sesi login sudah kedaluwarsa. Silakan masukkan kembali username dan kata sandi.')
+            ->assertSessionMissing('_old_input.password');
+
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('Sesi login sudah kedaluwarsa.');
+        $this->assertGuest();
     }
 
     /**

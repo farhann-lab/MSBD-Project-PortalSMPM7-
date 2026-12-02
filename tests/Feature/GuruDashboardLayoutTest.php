@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Tahun;
 use App\Models\User;
 use Tests\TestCase;
 
@@ -37,15 +38,15 @@ class GuruDashboardLayoutTest extends TestCase
         $response->assertSee('Aplikasi RKM Nilai');
         $response->assertSee('Lihat Web Publik');
 
-        // Wali Kelas Sidebar Verifications (DESIGN.md Section 10.3)
-        $response->assertSee('Perwalian (Kelas VIII-B)');
-        $response->assertSee('Daftar Siswa Perwalian');
-        $response->assertSee('Pemantauan Absensi Kelas');
+        $response->assertDontSee('Daftar Siswa Perwalian');
+        $response->assertDontSee('Pemantauan Siswa Perwalian');
 
         // Topbar (Header) Verifications (DESIGN.md Section 6.2 & 10.2)
         $response->assertSee('Dashboard Guru');
-        $response->assertSee('2026/2027 Semester 1');
-        $response->assertSee('Wali Kelas VIII-B');
+        $tasm = Tahun::getTasmAktif();
+        $ta = (int) substr($tasm, 0, 4);
+        $semester = substr($tasm, -1);
+        $response->assertSee($ta . '/' . ($ta + 1) . ' Semester ' . $semester);
         $response->assertSee('guru_budi');
         $response->assertSee('Pemberitahuan Guru');
         $response->assertSee('Keluar dari SIAKAD');

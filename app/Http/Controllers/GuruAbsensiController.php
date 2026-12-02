@@ -3,13 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\AbsensiSiswa;
-use App\Models\GuruMapel;
 use App\Models\Jadwal;
 use App\Models\Pertemuan;
 use App\Models\Siswa;
 use App\Models\Tahun;
+use App\Support\RoleDatabase;
 use App\Support\StoredProcedureError;
-use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -31,14 +31,14 @@ class GuruAbsensiController extends Controller
 
         $guru = $user->guru;
         $tasmAktif = Tahun::getTasmAktif();
-        $taAktif = Tahun::getTaAktif();
+        abort_unless($user->id_guru, 403, 'Akun ini belum terhubung ke data guru.');
 
         // 1. Ambil daftar jadwal mengajar guru pada periode semester aktif
         $jadwalList = Jadwal::with(['guruMapel.kelas', 'guruMapel.mapel'])
             ->where('tasm', $tasmAktif)
             ->where('aktif', 1)
-            ->whereHas('guruMapel', function ($q) use ($guru) {
-                $q->where('id_guru', $guru->id);
+            ->whereHas('guruMapel', function ($q) use ($user, $tasmAktif) {
+                $q->where('id_guru', $user->id_guru)->where('tasm', $tasmAktif);
             })
             ->get();
 
@@ -71,14 +71,7 @@ class GuruAbsensiController extends Controller
                 }
 
                 // Ambil daftar siswa aktif yang terdaftar di rombel kelas jadwal ini pada tahun ajaran aktif
-                $idKelas = $selectedJadwal->guruMapel->id_kelas;
-                $siswaRombel = Siswa::whereHas('penempatanKelas', function ($q) use ($idKelas, $taAktif) {
-                    $q->where('id_kelas', $idKelas)
-                      ->where('ta', $taAktif);
-                })
-                ->where('stat_data', 'A')
-                ->orderBy('nama')
-                ->get();
+                $siswaRombel = $this->siswaJadwal($selectedJadwal)->orderBy('nama')->get(['id', 'nis', 'nama', 'jk']);
 
                 // Peta absensi yang sudah tersimpan untuk pertemuan terpilih
                 if ($selectedPertemuan) {
@@ -128,8 +121,12 @@ class GuruAbsensiController extends Controller
         $jadwal = Jadwal::with('guruMapel')->findOrFail($validated['jadwal_id']);
 
         // Verifikasi kepemilikan jadwal (guru yang login harus pengampu jadwal)
-        if ($jadwal->guruMapel->id_guru != $user->id_guru) {
+        if (! $user->id_guru || $jadwal->guruMapel?->id_guru != $user->id_guru) {
             abort(403, 'Anda tidak berwenang membuka absensi untuk jadwal ini.');
+        }
+
+        if (! $this->jadwalAktif($jadwal)) {
+            return back()->with('error', 'Sesi hanya dapat dibuka untuk jadwal pada semester aktif.');
         }
 
         // Hitung sesi_ke berikutnya untuk jadwal ini
@@ -167,8 +164,13 @@ class GuruAbsensiController extends Controller
         $pertemuan = Pertemuan::with('jadwal.guruMapel')->findOrFail($pertemuanId);
 
         // Verifikasi kepemilikan sesi pertemuan
-        if ($pertemuan->jadwal->guruMapel->id_guru != $user->id_guru) {
+        $jadwal = $pertemuan->jadwal;
+        if (! $user->id_guru || $jadwal?->guruMapel?->id_guru != $user->id_guru) {
             abort(403, 'Anda tidak memiliki hak akses untuk menginput absensi pada pertemuan ini.');
+        }
+
+        if (! $this->jadwalAktif($jadwal)) {
+            return back()->withInput()->with('error', 'Presensi hanya dapat disimpan untuk jadwal pada semester aktif.');
         }
 
         $validated = $request->validate([
@@ -181,23 +183,37 @@ class GuruAbsensiController extends Controller
         ]);
 
         $absensiData = $validated['absensi'];
-        $actorUserId = $user->id;
-        foreach (array_keys($absensiData) as $idSiswa) {
+        $ids = array_keys($absensiData);
+        foreach ($ids as $idSiswa) {
             if (! is_int($idSiswa) || $idSiswa < 1 || $idSiswa > 2147483647) {
                 throw ValidationException::withMessages(['absensi' => 'Daftar presensi mengandung ID siswa yang tidak valid.']);
             }
         }
 
+        // Periksa seluruh daftar sebelum SP pertama, termasuk formulir yang dibuka sebelum mutasi rombel.
+        if ($this->siswaJadwal($jadwal)->whereKey($ids)->count() !== count($ids)) {
+            return back()->withInput()->with('error', 'Ada siswa yang sudah tidak terdaftar pada rombel pertemuan. Muat ulang daftar siswa sebelum menyimpan.');
+        }
+
+        $tersimpan = AbsensiSiswa::where('pertemuan_id', $pertemuan->id)->whereIn('id_siswa', $ids)
+            ->get(['id_siswa', 'status', 'keterangan'])->keyBy('id_siswa');
         $jumlahTersimpan = 0;
-        // SP menjalankan transaksi per siswa. Pengiriman ulang memperbarui presensi yang sudah tersimpan.
+        $penulis = DB::connection(RoleDatabase::attendanceWriter());
+        // SP memakai transaksi per siswa. Lewati baris yang tidak berubah agar koreksi tidak menyentuh siswa lain.
         try {
             foreach ($absensiData as $idSiswa => $item) {
-                DB::statement('CALL sp_simpan_absensi_siswa(?, ?, ?, ?, ?)', [
+                $lama = $tersimpan->get($idSiswa);
+                $keterangan = $item['keterangan'] ?? null;
+                if ($lama && $lama->status === $item['status'] && ($lama->keterangan === '' ? null : $lama->keterangan) === $keterangan) {
+                    continue;
+                }
+
+                $penulis->statement('CALL sp_simpan_absensi_siswa(?, ?, ?, ?, ?)', [
                     $pertemuan->id,
                     $idSiswa,
-                    $actorUserId,
+                    $user->id,
                     $item['status'],
-                    $item['keterangan'] ?? null,
+                    $keterangan,
                 ]);
                 $jumlahTersimpan++;
             }
@@ -214,5 +230,17 @@ class GuruAbsensiController extends Controller
             'jadwal_id' => $pertemuan->jadwal_id,
             'pertemuan_id' => $pertemuan->id,
         ])->with('success', 'Presensi siswa pertemuan ke-' . $pertemuan->sesi_ke . ' berhasil disimpan.');
+    }
+
+    private function siswaJadwal(Jadwal $jadwal): Builder
+    {
+        return Siswa::on(DB::getDefaultConnection())
+            ->rombelTerakhir($jadwal->guruMapel->id_kelas, substr($jadwal->tasm, 0, 4))
+            ->where('stat_data', 'A');
+    }
+
+    private function jadwalAktif(Jadwal $jadwal): bool
+    {
+        return $jadwal->aktif && $jadwal->tasm === $jadwal->guruMapel->tasm && $jadwal->tasm === Tahun::getTasmAktif();
     }
 }

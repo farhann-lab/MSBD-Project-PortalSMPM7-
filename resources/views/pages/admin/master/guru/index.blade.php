@@ -169,7 +169,10 @@
                                     @else
                                         <button 
                                             type="button" 
-                                            onclick="openBuatAkunModal({{ $teacher->id }}, '{{ addslashes($teacher->nama) }}', '{{ $teacher->nip ?? '' }}')"
+                                            onclick="openBuatAkunModal(this.dataset)"
+                                            data-endpoint="{{ route('admin.master.guru.buat-akun', $teacher) }}"
+                                            data-nama="{{ $teacher->nama }}"
+                                            data-nip="{{ $teacher->nip }}"
                                             class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 hover:bg-forest hover:text-white border border-emerald-200 text-[11px] font-bold transition-colors"
                                             title="Buat Akun Satuan Guru"
                                         >
@@ -199,7 +202,10 @@
                                         @if($teacher->user)
                                             <button 
                                                 type="button" 
-                                                onclick="openResetModal({{ $teacher->id }}, '{{ addslashes($teacher->nama) }}', '{{ $teacher->user->username ?? '' }}')"
+                                                onclick="openResetModal(this.dataset)"
+                                                data-endpoint="{{ route('admin.master.guru.reset-password', $teacher) }}"
+                                                data-nama="{{ $teacher->nama }}"
+                                                data-username="{{ $teacher->user->username }}"
                                                 class="p-1.5 rounded-lg text-muted-text hover:text-indigo-600 hover:bg-indigo-50 transition-colors" 
                                                 title="Reset Password Guru"
                                             >
@@ -208,7 +214,10 @@
                                         @else
                                             <button 
                                                 type="button" 
-                                                onclick="openBuatAkunModal({{ $teacher->id }}, '{{ addslashes($teacher->nama) }}', '{{ $teacher->nip ?? '' }}')"
+                                                onclick="openBuatAkunModal(this.dataset)"
+                                                data-endpoint="{{ route('admin.master.guru.buat-akun', $teacher) }}"
+                                                data-nama="{{ $teacher->nama }}"
+                                                data-nip="{{ $teacher->nip }}"
                                                 class="p-1.5 rounded-lg text-muted-text hover:text-forest hover:bg-forest/10 transition-colors" 
                                                 title="Buat Akun Login Guru"
                                             >
@@ -258,9 +267,8 @@
                 Tentukan username dan password awal login untuk guru ini.
             </p>
 
-            <form id="buatAkunForm" onsubmit="submitBuatAkun(event)" class="mt-4 space-y-4">
+            <form id="buatAkunForm" method="POST" onsubmit="submitBuatAkun(event)" class="mt-4 space-y-4">
                 @csrf
-                <input type="hidden" id="buatAkunGuruId" value="">
 
                 <div>
                     <label class="block text-xs font-bold text-darkgreen uppercase tracking-wider mb-1">
@@ -346,9 +354,8 @@
                 Masukkan password baru untuk akun guru ini.
             </p>
 
-            <form id="resetPasswordForm" onsubmit="submitResetPassword(event)" class="mt-4 space-y-4">
+            <form id="resetPasswordForm" method="POST" onsubmit="submitResetPassword(event)" class="mt-4 space-y-4">
                 @csrf
-                <input type="hidden" id="resetGuruId" value="">
 
                 <div>
                     <label class="block text-xs font-bold text-darkgreen uppercase tracking-wider mb-1">
@@ -410,9 +417,9 @@
             }
         }
 
-        function openBuatAkunModal(guruId, guruNama, nip) {
-            document.getElementById('buatAkunGuruId').value = guruId;
-            document.getElementById('modalBuatAkunTitle').textContent = `Buat Akun Guru: ${guruNama}`;
+        function openBuatAkunModal({ endpoint, nama, nip }) {
+            document.getElementById('buatAkunForm').action = endpoint;
+            document.getElementById('modalBuatAkunTitle').textContent = `Buat Akun Guru: ${nama}`;
             document.getElementById('buatAkunUsernameInput').value = nip ? nip : '';
             document.getElementById('buatAkunPasswordInput').value = '';
             document.getElementById('buatAkunModal').classList.remove('hidden');
@@ -429,7 +436,7 @@
 
         async function submitBuatAkun(e) {
             e.preventDefault();
-            const guruId = document.getElementById('buatAkunGuruId').value;
+            const endpoint = e.currentTarget.action;
             const username = document.getElementById('buatAkunUsernameInput').value;
             const password = document.getElementById('buatAkunPasswordInput').value;
             const btn = document.getElementById('btnSubmitBuatAkun');
@@ -438,7 +445,7 @@
             btn.textContent = 'Membuat Akun...';
 
             try {
-                const response = await fetch(`/admin/master/guru/${guruId}/buat-akun`, {
+                const response = await fetch(endpoint, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -450,6 +457,11 @@
                         password: password ? password : null
                     })
                 });
+
+                if (response.status === 419) {
+                    alert('Sesi admin sudah kedaluwarsa. Muat ulang halaman sebelum membuat akun.');
+                    return;
+                }
 
                 const data = await response.json();
                 if (data.success) {
@@ -480,9 +492,9 @@
             location.reload();
         }
 
-        function openResetModal(guruId, guruNama, username) {
-            document.getElementById('resetGuruId').value = guruId;
-            document.getElementById('modalTitle').textContent = `Kata Sandi Guru: ${guruNama}`;
+        function openResetModal({ endpoint, nama, username }) {
+            document.getElementById('resetPasswordForm').action = endpoint;
+            document.getElementById('modalTitle').textContent = `Kata Sandi Guru: ${nama}`;
             document.getElementById('modalSubtitle').textContent = username 
                 ? `Akun: ${username}. Password baru akan menggantikan yang lama.` 
                 : 'Guru ini belum memiliki akun. Sistem akan otomatis membuatkan akun login baru.';
@@ -497,7 +509,7 @@
 
         async function submitResetPassword(e) {
             e.preventDefault();
-            const guruId = document.getElementById('resetGuruId').value;
+            const endpoint = e.currentTarget.action;
             const password = document.getElementById('newPasswordInput').value;
             const btn = document.getElementById('btnSubmitReset');
 
@@ -505,7 +517,7 @@
             btn.textContent = 'Menyimpan...';
 
             try {
-                const response = await fetch(`/admin/master/guru/${guruId}/reset-password`, {
+                const response = await fetch(endpoint, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -514,6 +526,11 @@
                     },
                     body: JSON.stringify({ password_baru: password })
                 });
+
+                if (response.status === 419) {
+                    alert('Sesi admin sudah kedaluwarsa. Muat ulang halaman sebelum mengatur ulang kata sandi.');
+                    return;
+                }
 
                 const data = await response.json();
                 if (data.success) {

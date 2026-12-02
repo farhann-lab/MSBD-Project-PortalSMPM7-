@@ -505,11 +505,7 @@ Route::middleware(['auth'])->group(function () {
 
         // Modul Akun & Sistem Admin
         Route::prefix('admin/sistem')->name('admin.sistem.')->group(function () {
-            Route::get('/pengguna', function () {
-                $teachers = require database_path('dummy/teachers_dummy.php');
-                $students = require database_path('dummy/students_dummy.php');
-                return view('pages.admin.sistem.pengguna', compact('teachers', 'students'));
-            })->name('pengguna');
+            Route::view('/pengguna', 'pages.admin.sistem.pengguna')->name('pengguna');
 
             Route::get('/reset-password', function () {
                 return view('pages.admin.sistem.reset-password');
@@ -550,17 +546,9 @@ Route::middleware(['auth'])->group(function () {
 
             // Perwalian (Wali Kelas Aktif)
             Route::prefix('perwalian')->name('perwalian.')->group(function () {
-                Route::get('/siswa', function () {
-                    return view('pages.guru.perwalian.siswa');
-                })->name('siswa');
-
-                Route::get('/absensi', function () {
-                    return view('pages.guru.perwalian.absensi');
-                })->name('absensi');
-
-                Route::get('/catatan', function () {
-                    return view('pages.guru.perwalian.catatan');
-                })->name('catatan');
+                Route::get('/siswa', [\App\Http\Controllers\GuruPerwalianController::class, 'siswa'])->name('siswa');
+                Route::get('/siswa/{siswa}', [\App\Http\Controllers\GuruPerwalianController::class, 'detail'])->whereNumber('siswa')->name('siswa.detail');
+                Route::get('/absensi', [\App\Http\Controllers\GuruPerwalianController::class, 'absensi'])->name('absensi');
             });
         });
 

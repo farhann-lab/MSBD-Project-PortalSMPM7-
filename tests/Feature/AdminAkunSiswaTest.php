@@ -190,6 +190,14 @@ class AdminAkunSiswaTest extends TestCase
         $responseThird->assertStatus(200);
         $this->assertEquals(0, $responseThird->json('total_dibuat'));
         $this->assertStringContainsString('sudah memiliki akun', $responseThird->json('message'));
+
+        $this->from(route('admin.master.siswa.index'))
+            ->followingRedirects()
+            ->post(route('admin.master.siswa.generate-akun-massal'))
+            ->assertOk()
+            ->assertSee('Tidak ada akun baru.')
+            ->assertSee('Daftar Siswa yang Dilewati')
+            ->assertDontSee('Unduh Kredensial (.CSV)');
     }
 
     public function test_generate_akun_massal_splits_more_than_five_hundred_candidates(): void

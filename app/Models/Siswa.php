@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -76,6 +77,17 @@ class Siswa extends Model
     public function penempatanKelas(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(KelasSiswa::class, 'id_siswa', 'id');
+    }
+
+    public function scopeRombelTerakhir(Builder $query, int $idKelas, string $ta): Builder
+    {
+        return $query->whereHas('penempatanKelas', fn (Builder $penempatan) => $penempatan
+            ->where('t_kelas_siswa.id_kelas', $idKelas)
+            ->where('t_kelas_siswa.ta', $ta)
+            ->whereRaw('t_kelas_siswa.id = (
+                SELECT MAX(riwayat.id) FROM t_kelas_siswa AS riwayat
+                WHERE riwayat.id_siswa = t_kelas_siswa.id_siswa AND riwayat.ta = t_kelas_siswa.ta
+            )'));
     }
 
     public function kelasAktif(?string $ta = null)

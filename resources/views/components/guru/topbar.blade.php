@@ -1,8 +1,9 @@
 @props([
     'title' => 'Dashboard Guru',
     'breadcrumbs' => [],
-    'isWaliKelas' => true,
-    'kelasPerwalian' => 'VIII-B',
+    'isWaliKelas' => false,
+    'kelasPerwalian' => null,
+    'tasmAktif' => null,
 ])
 
 <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-border-soft/80 shadow-xs transition-all">
@@ -53,8 +54,14 @@
             <!-- Academic & Role Metadata Block (Formal & Institutional) -->
             <div class="hidden md:flex items-center gap-3.5 pl-4 border-l border-border-soft">
                 <div class="flex flex-col text-right leading-tight">
-                    <span class="text-[10px] font-bold uppercase tracking-wider text-muted-text">Tahun Ajaran</span>
-                    <span class="text-xs font-black text-darkgreen mt-0.5">2026/2027 Semester 1</span>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-muted-text">Semester Aktif</span>
+                    <span class="text-xs font-black text-darkgreen mt-0.5">
+                        @if ($tasmAktif)
+                            {{ substr($tasmAktif, 0, 4) }}/{{ (int) substr($tasmAktif, 0, 4) + 1 }} Semester {{ substr($tasmAktif, -1) }}
+                        @else
+                            &mdash;
+                        @endif
+                    </span>
                 </div>
 
                 @if($isWaliKelas)

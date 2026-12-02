@@ -210,6 +210,11 @@ class AdminKenaikanKelasTest extends TestCase
             ->assertSessionHas('error', 'Ada kelas asal berulang dalam JSON peta')
             ->assertSessionMissing('kenaikan.pratinjau');
 
+        $this->get(route('admin.akademik.kenaikan', ['tasm' => self::TASM]))
+            ->assertOk()
+            ->assertSee('Ada kelas asal berulang dalam JSON peta')
+            ->assertViewHas('petaKelas', [$peta, $peta]);
+
         $this->assertDatabaseMissing('t_kelas_siswa', ['id_siswa' => $siswa->id, 'ta' => self::TA_TUJUAN]);
     }
 

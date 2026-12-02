@@ -31,6 +31,11 @@ final class RoleDatabase
         return self::enabled() ? 'mysql_public' : null;
     }
 
+    public static function attendanceWriter(): ?string
+    {
+        return self::enabled() ? 'mysql_absensi' : null;
+    }
+
     public static function forAuthenticatedRole(): ?string
     {
         $user = Auth::user();

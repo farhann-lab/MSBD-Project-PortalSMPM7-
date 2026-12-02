@@ -22,7 +22,7 @@ class AuthController extends Controller
             return redirect(Auth::user()->dashboardUrl());
         }
 
-        return view('pages.login.index');
+        return response()->view('pages.login.index')->header('Cache-Control', 'no-store, private');
     }
 
     /**

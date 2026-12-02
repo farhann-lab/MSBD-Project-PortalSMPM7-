@@ -17,6 +17,15 @@
                 </p>
             </div>
             <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                <!-- Tombol Import Excel -->
+                <button 
+                    type="button" 
+                    @click="bukaModalImpor()"
+                    class="px-4 py-2.5 rounded-xl bg-white border border-border-soft hover:bg-soft text-darkgreen text-xs sm:text-sm font-semibold shadow-xs flex items-center gap-2 transition-colors">
+                    <x-icon name="arrow-up-tray" class="w-4 h-4 text-forest" />
+                    <span>Import Excel</span>
+                </button>
+
                 <!-- Tombol Salin Jadwal -->
                 <button 
                     type="button" 
@@ -53,6 +62,17 @@
             <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center gap-3">
                 <x-icon name="check-circle" class="w-5 h-5 text-emerald-600 shrink-0" />
                 <span>{{ session('success') }}</span>
+            </div>
+        @endif
+
+        @if (session('import_skipped') && count(session('import_skipped')) > 0)
+            <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1.5">
+                <p class="font-bold">Catatan Baris yang Dilewati Saat Import:</p>
+                <ul class="list-disc list-inside space-y-0.5 max-h-40 overflow-y-auto">
+                    @foreach (session('import_skipped') as $skipMsg)
+                        <li>{{ $skipMsg }}</li>
+                    @endforeach
+                </ul>
             </div>
         @endif
 
@@ -454,6 +474,57 @@
             </div>
         </div>
 
+        <!-- Modal Import Excel Jadwal -->
+        <div 
+            x-show="modalImporTerbuka" 
+            x-cloak 
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+            <div @click.away="modalImporTerbuka = false" class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-border-soft space-y-5">
+                <div class="flex items-center justify-between border-b border-border-soft pb-3">
+                    <h3 class="text-base font-bold text-darkgreen">Import Jadwal Pelajaran (.xls / .xlsx)</h3>
+                    <button type="button" @click="modalImporTerbuka = false" class="text-muted-text hover:text-darkgreen text-xl">&times;</button>
+                </div>
+
+                <div class="p-4 rounded-2xl bg-soft border border-border-soft flex items-center justify-between gap-3">
+                    <div class="text-xs text-darkgreen">
+                        <span class="font-bold block">1. Unduh Template Resmi (.xls)</span>
+                        <span class="text-muted-text">Berisi format Matrix Pagi &amp; Siang beserta sheet Referensi Data.</span>
+                    </div>
+                    <a href="{{ route('admin.akademik.jadwal.template-impor') }}" class="px-3.5 py-2 rounded-xl bg-white border border-border-soft hover:bg-forest hover:text-white text-xs font-bold text-forest transition-colors shrink-0">
+                        Download .xls
+                    </a>
+                </div>
+
+                <form method="POST" action="{{ route('admin.akademik.jadwal.impor.upload') }}" enctype="multipart/form-data" class="space-y-4">
+                    @csrf
+                    <div>
+                        <label class="block text-xs font-bold text-darkgreen mb-1.5">2. Pilih Target Periode Semester (TASM) <span class="text-rose-500">*</span></label>
+                        <select name="tasm" required class="w-full px-3.5 py-2.5 rounded-xl border border-border-soft text-xs text-darkgreen font-semibold focus:outline-hidden focus:ring-2 focus:ring-forest">
+                            @foreach ($tahunList as $th)
+                                <option value="{{ $th->tahun }}" {{ $selectedTasm == $th->tahun ? 'selected' : '' }}>
+                                    {{ $th->nama_tahun ?? $th->tahun }} ({{ $th->tahun }}) {{ $th->is_aktif ? '★ Aktif' : '' }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-darkgreen mb-1.5">3. Unggah File Excel Jadwal <span class="text-rose-500">*</span></label>
+                        <input type="file" name="file_excel" accept=".xls,.xlsx" required class="w-full px-3 py-2 rounded-xl border border-border-soft text-xs text-darkgreen file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-forest/10 file:text-forest hover:file:bg-forest/20" />
+                    </div>
+
+                    <div class="flex items-center justify-end gap-3 pt-3 border-t border-border-soft">
+                        <button type="button" @click="modalImporTerbuka = false" class="px-4 py-2.5 rounded-xl border border-border-soft text-xs font-semibold text-muted-text hover:bg-soft transition-colors">
+                            Batal
+                        </button>
+                        <button type="submit" class="px-5 py-2.5 rounded-xl bg-forest hover:bg-forest/90 text-white text-xs font-bold shadow-xs transition-colors">
+                            Pratinjau Import &rarr;
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
     </div>
 
     @push('scripts')
@@ -463,6 +534,7 @@
                 filterHari: 'all',
                 modalTambahTerbuka: false,
                 modalEditTerbuka: false,
+                modalImporTerbuka: false,
                 modalSalinTerbuka: @json(
                     session()->has('error') ||
                     ($errors->any() && old('tasm_asal') !== null)
@@ -487,6 +559,9 @@
                 },
                 bukaModalSalin() {
                     this.modalSalinTerbuka = true;
+                },
+                bukaModalImpor() {
+                    this.modalImporTerbuka = true;
                 }
             }
         };

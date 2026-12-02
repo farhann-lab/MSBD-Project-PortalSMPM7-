@@ -489,6 +489,10 @@ Route::middleware(['auth'])->group(function () {
         // Modul Akademik Admin
         Route::prefix('admin/akademik')->name('admin.akademik.')->group(function () {
             Route::get('/jadwal', [\App\Http\Controllers\Admin\AdminJadwalController::class, 'index'])->name('jadwal');
+            Route::get('/jadwal/template-impor', [\App\Http\Controllers\Admin\AdminImporJadwalController::class, 'downloadTemplate'])->name('jadwal.template-impor');
+            Route::post('/jadwal/impor/upload', [\App\Http\Controllers\Admin\AdminImporJadwalController::class, 'upload'])->name('jadwal.impor.upload');
+            Route::get('/jadwal/impor/{token}/preview', [\App\Http\Controllers\Admin\AdminImporJadwalController::class, 'preview'])->name('jadwal.impor.preview');
+            Route::post('/jadwal/impor/{token}/commit', [\App\Http\Controllers\Admin\AdminImporJadwalController::class, 'commit'])->name('jadwal.impor.commit');
             Route::post('/jadwal', [\App\Http\Controllers\Admin\AdminJadwalController::class, 'store'])->name('jadwal.store');
             Route::put('/jadwal/{id}', [\App\Http\Controllers\Admin\AdminJadwalController::class, 'update'])->name('jadwal.update');
             Route::delete('/jadwal/{id}', [\App\Http\Controllers\Admin\AdminJadwalController::class, 'destroy'])->name('jadwal.destroy');

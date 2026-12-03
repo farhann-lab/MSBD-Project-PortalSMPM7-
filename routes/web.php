@@ -563,9 +563,7 @@ Route::middleware(['auth'])->group(function () {
 
         Route::middleware(['role:siswa', 'db.role'])->group(function () {
             Route::prefix('siswa')->name('siswa.')->group(function () {
-                Route::get('/jadwal', function () {
-                    return view('pages.siswa.jadwal');
-                })->name('jadwal');
+                Route::get('/jadwal', [\App\Http\Controllers\SiswaJadwalController::class, 'index'])->name('jadwal');
 
                 Route::get('/materi', [\App\Http\Controllers\SiswaMateriController::class, 'index'])->name('materi');
 

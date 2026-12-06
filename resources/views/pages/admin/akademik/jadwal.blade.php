@@ -57,14 +57,6 @@
             </div>
         </div>
 
-        <!-- Alert Error / Success -->
-        @if (session('success'))
-            <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center gap-3">
-                <x-icon name="check-circle" class="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>{{ session('success') }}</span>
-            </div>
-        @endif
-
         @if (session('import_skipped') && count(session('import_skipped')) > 0)
             <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1.5">
                 <p class="font-bold">Catatan Baris yang Dilewati Saat Import:</p>
@@ -73,13 +65,6 @@
                         <li>{{ $skipMsg }}</li>
                     @endforeach
                 </ul>
-            </div>
-        @endif
-
-        @if (session('error'))
-            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center gap-3">
-                <x-icon name="exclamation-circle" class="w-5 h-5 text-rose-600 shrink-0" />
-                <span class="font-medium">{{ session('error') }}</span>
             </div>
         @endif
 

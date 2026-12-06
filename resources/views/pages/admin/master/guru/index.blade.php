@@ -8,27 +8,6 @@
 >
     <div class="space-y-6">
 
-        <!-- Flash Message Alerts -->
-        @if (session('success'))
-            <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs sm:text-sm flex items-center justify-between gap-3 shadow-xs">
-                <div class="flex items-center gap-2.5">
-                    <x-icon name="check-circle" class="w-5 h-5 text-emerald-600 shrink-0" />
-                    <span>{{ session('success') }}</span>
-                </div>
-                <button type="button" onclick="this.parentElement.remove()" class="text-emerald-600 hover:text-emerald-800 text-lg font-bold">&times;</button>
-            </div>
-        @endif
-
-        @if (session('error'))
-            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs sm:text-sm flex items-center justify-between gap-3 shadow-xs">
-                <div class="flex items-center gap-2.5">
-                    <x-icon name="x-circle" class="w-5 h-5 text-rose-600 shrink-0" />
-                    <span>{{ session('error') }}</span>
-                </div>
-                <button type="button" onclick="this.parentElement.remove()" class="text-rose-600 hover:text-rose-800 text-lg font-bold">&times;</button>
-            </div>
-        @endif
-
         <!-- Header Action Card & Quick Metrics -->
         <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div class="md:col-span-2 p-6 rounded-3xl bg-white border border-border-soft shadow-xs flex flex-col justify-between">

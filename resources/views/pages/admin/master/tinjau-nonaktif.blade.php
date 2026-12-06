@@ -9,10 +9,6 @@
     <section class="max-w-xl space-y-5 rounded-2xl border border-border-soft bg-white p-6 shadow-xs">
         <h1 class="text-xl font-semibold">Nonaktifkan {{ $nama }}?</h1>
 
-        @if (session('error'))
-            <p role="alert" class="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{{ session('error') }}</p>
-        @endif
-
         <dl class="divide-y divide-border-soft rounded-xl border border-border-soft">
             @foreach ($dampak as $label => $jumlah)
                 <div class="flex justify-between gap-4 px-4 py-3 text-sm">

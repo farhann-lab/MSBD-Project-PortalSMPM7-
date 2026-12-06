@@ -36,20 +36,6 @@
             </button>
         </div>
 
-        @if(session('success'))
-            <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center gap-2.5">
-                <x-icon name="check-circle" class="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>{{ session('success') }}</span>
-            </div>
-        @endif
-
-        @if(session('error'))
-            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center gap-2.5">
-                <x-icon name="exclamation-circle" class="w-5 h-5 text-rose-600 shrink-0" />
-                <span>{{ session('error') }}</span>
-            </div>
-        @endif
-
         @if($errors->any())
             <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
                 <p class="font-bold mb-1">Terdapat kesalahan pengisian:</p>

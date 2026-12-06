@@ -535,12 +535,13 @@ Route::middleware(['auth'])->group(function () {
              //   return view('pages.guru.jadwal');
             //})->name('jadwal');
 
-            Route::get('/kelas-mapel', function () {
-                return view('pages.guru.kelas-mapel');
-            })->name('kelas-mapel');
+            Route::get('/kelas-mapel', [\App\Http\Controllers\GuruKelasMapelController::class, 'index'])->name('kelas-mapel');
 
             Route::get('/absensi', [\App\Http\Controllers\GuruAbsensiController::class, 'index'])->name('absensi');
+            Route::get('/absensi/export-excel', [\App\Http\Controllers\GuruAbsensiController::class, 'exportExcel'])->name('absensi.export-excel');
             Route::post('/absensi/buka-sesi', [\App\Http\Controllers\GuruAbsensiController::class, 'bukaSesi'])->name('absensi.buka-sesi');
+            Route::put('/absensi/pertemuan/{pertemuanId}', [\App\Http\Controllers\GuruAbsensiController::class, 'updatePertemuan'])->name('absensi.pertemuan.update');
+            Route::delete('/absensi/pertemuan/{pertemuanId}', [\App\Http\Controllers\GuruAbsensiController::class, 'destroyPertemuan'])->name('absensi.pertemuan.destroy');
             Route::post('/absensi/pertemuan/{pertemuanId}', [\App\Http\Controllers\GuruAbsensiController::class, 'simpanAbsensi'])->name('absensi.simpan');
 
             Route::get('/materi', [\App\Http\Controllers\GuruMateriController::class, 'index'])->name('materi');

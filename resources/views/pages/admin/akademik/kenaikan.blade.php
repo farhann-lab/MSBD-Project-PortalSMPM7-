@@ -19,12 +19,6 @@
     @endphp
 
     <div class="space-y-6">
-        @if (session('success'))
-            <p role="status" class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{{ session('success') }}</p>
-        @endif
-        @if (session('error'))
-            <p role="alert" class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{{ session('error') }}</p>
-        @endif
         @if ($errors->any())
             <ul role="alert" class="list-inside list-disc space-y-1 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
                 @foreach ($errors->all() as $error)

@@ -5,8 +5,6 @@
         ['label' => 'Akademik & Pembelajaran', 'url' => ''],
         ['label' => 'Kelas & Mata Pelajaran', 'url' => route('guru.kelas-mapel')],
     ]"
-    :isWaliKelas="true"
-    kelasPerwalian="VIII-B"
 >
     <div class="space-y-6">
 
@@ -15,223 +13,94 @@
             <div>
                 <div class="flex items-center gap-2 mb-1">
                     <span class="px-2.5 py-0.5 rounded-full bg-forest/10 text-forest text-xs font-bold uppercase tracking-wider">
-                        Tahun Ajaran 2026/2027
+                        Tahun Ajaran {{ $tahunAjaran }}
                     </span>
-                    <span class="text-xs text-muted-text">&bull; Semester Ganjil</span>
+                    <span class="text-xs text-muted-text">&bull; {{ $semesterLabel }}</span>
                 </div>
                 <h1 class="text-xl sm:text-2xl font-black text-darkgreen tracking-tight">
                     Kelas &amp; Mata Pelajaran Diampu
                 </h1>
                 <p class="text-xs sm:text-sm text-muted-text mt-1">
-                    Daftar rombongan belajar (rombel) yang berada di bawah penugasan mengajar mata pelajaran Ilmu Pengetahuan Alam (IPA).
+                    Daftar rombongan belajar (rombel) dan mata pelajaran yang berada di bawah penugasan mengajar Anda pada periode aktif.
                 </p>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 shrink-0">
                 <span class="px-3 py-1.5 rounded-xl bg-soft text-darkgreen text-xs font-bold border border-border-soft">
-                    Total 4 Rombel &bull; 128 Siswa
+                    Total {{ $totalRombel }} Rombel &bull; {{ $totalSiswaUnik }} Siswa
                 </span>
             </div>
         </div>
 
-        <!-- Class Cards Grid (4 Rombel) -->
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        @if($rombelList->isEmpty())
+            <div class="p-8 rounded-3xl bg-white border border-border-soft text-center space-y-2">
+                <p class="text-sm font-bold text-darkgreen">Belum Ada Penugasan Mengajar</p>
+                <p class="text-xs text-muted-text">Anda belum memiliki penugasan kelas dan mata pelajaran pada periode aktif saat ini.</p>
+            </div>
+        @else
+            <!-- Class Cards Grid -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                @foreach($rombelList as $item)
+                    @php
+                        $kodeKelas = strtoupper(str_replace(['-', ' '], '', $item->nama_kelas));
+                        $hariText = !empty($item->hari_list) ? implode(', ', $item->hari_list) : 'Belum dijadwalkan';
+                    @endphp
+                    <div class="bg-white rounded-3xl border border-border-soft shadow-xs p-6 flex flex-col justify-between hover:border-forest/40 transition-colors">
+                        <div>
+                            <div class="flex items-center justify-between pb-4 border-b border-border-soft">
+                                <div class="flex items-center gap-3">
+                                    <span class="w-12 h-12 rounded-2xl bg-forest/10 text-forest flex items-center justify-center font-black text-base shrink-0">
+                                        {{ \Illuminate\Support\Str::limit($kodeKelas, 4, '') }}
+                                    </span>
+                                    <div>
+                                        <h2 class="text-lg font-black text-darkgreen">Kelas {{ $item->nama_kelas }}</h2>
+                                        <p class="text-xs text-muted-text">
+                                            {{ $item->tingkat ? "Tingkat {$item->tingkat}" : 'Rombongan Belajar' }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
+                                    Aktif
+                                </span>
+                            </div>
 
-            <!-- Rombel 1: VII-A -->
-            <div class="bg-white rounded-3xl border border-border-soft shadow-xs p-6 flex flex-col justify-between hover:border-forest/40 transition-colors">
-                <div>
-                    <div class="flex items-center justify-between pb-4 border-b border-border-soft">
-                        <div class="flex items-center gap-3">
-                            <span class="w-12 h-12 rounded-2xl bg-forest/10 text-forest flex items-center justify-center font-black text-base shrink-0">
-                                7A
-                            </span>
-                            <div>
-                                <h2 class="text-lg font-black text-darkgreen">Kelas VII-A</h2>
-                                <p class="text-xs text-muted-text">Tingkat VII &bull; Kurikulum Merdeka</p>
+                            <div class="py-4 space-y-2.5 text-xs">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-muted-text">Mata Pelajaran:</span>
+                                    <span class="font-bold text-darkgreen text-right">{{ $item->nama_mapel }}</span>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-muted-text">Beban Mengajar:</span>
+                                    <span class="font-bold text-darkgreen">{{ $item->jumlah_jp }} Jam Pelajaran (JP) / Minggu</span>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-muted-text">Jumlah Siswa:</span>
+                                    <span class="font-bold text-darkgreen">{{ $item->total_siswa }} Siswa ({{ $item->total_l }} L / {{ $item->total_p }} P)</span>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="text-muted-text">Wali Kelas:</span>
+                                    <span class="font-semibold text-darkgreen text-right">{{ $item->nama_wali }}</span>
+                                </div>
                             </div>
                         </div>
-                        <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
-                            Aktif
-                        </span>
-                    </div>
 
-                    <div class="py-4 space-y-2.5 text-xs">
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Mata Pelajaran:</span>
-                            <span class="font-bold text-darkgreen">Ilmu Pengetahuan Alam (IPA)</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Beban Mengajar:</span>
-                            <span class="font-bold text-darkgreen">4 Jam Pelajaran (JP) / Minggu</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Jumlah Siswa:</span>
-                            <span class="font-bold text-darkgreen">30 Siswa (16 L / 14 P)</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Wali Kelas:</span>
-                            <span class="font-semibold text-darkgreen">Aisyah Rahmawati, S.Pd.</span>
+                        <div class="pt-4 border-t border-border-soft flex items-center justify-between gap-3">
+                            @if($item->first_jadwal_id)
+                                <a href="{{ route('guru.absensi', ['jadwal_id' => $item->first_jadwal_id]) }}" class="px-4 py-2 rounded-xl bg-forest hover:bg-forest/90 text-white text-xs font-bold transition-colors inline-flex items-center gap-2">
+                                    <x-icon name="clipboard-document-check" class="w-4 h-4" />
+                                    <span>Input Absensi</span>
+                                </a>
+                            @else
+                                <span class="px-4 py-2 rounded-xl bg-soft text-muted-text text-xs font-semibold">
+                                    Belum Ada Jadwal
+                                </span>
+                            @endif
+                            <span class="text-xs text-muted-text font-medium text-right">Jadwal: {{ $hariText }}</span>
                         </div>
                     </div>
-                </div>
-
-                <div class="pt-4 border-t border-border-soft flex items-center justify-between gap-3">
-                    <a href="{{ route('guru.absensi') }}?kelas=VII-A" class="px-4 py-2 rounded-xl bg-forest hover:bg-forest/90 text-white text-xs font-bold transition-colors inline-flex items-center gap-2">
-                        <x-icon name="clipboard-document-check" class="w-4 h-4" />
-                        <span>Input Absensi</span>
-                    </a>
-                    <span class="text-xs text-muted-text font-medium">Jadwal: Selasa &amp; Kamis</span>
-                </div>
+                @endforeach
             </div>
-
-            <!-- Rombel 2: VII-B -->
-            <div class="bg-white rounded-3xl border border-border-soft shadow-xs p-6 flex flex-col justify-between hover:border-forest/40 transition-colors">
-                <div>
-                    <div class="flex items-center justify-between pb-4 border-b border-border-soft">
-                        <div class="flex items-center gap-3">
-                            <span class="w-12 h-12 rounded-2xl bg-forest/10 text-forest flex items-center justify-center font-black text-base shrink-0">
-                                7B
-                            </span>
-                            <div>
-                                <h2 class="text-lg font-black text-darkgreen">Kelas VII-B</h2>
-                                <p class="text-xs text-muted-text">Tingkat VII &bull; Kurikulum Merdeka</p>
-                            </div>
-                        </div>
-                        <span class="px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-xs font-bold border border-amber-200">
-                            Absen Perlu Diisi
-                        </span>
-                    </div>
-
-                    <div class="py-4 space-y-2.5 text-xs">
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Mata Pelajaran:</span>
-                            <span class="font-bold text-darkgreen">Ilmu Pengetahuan Alam (IPA)</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Beban Mengajar:</span>
-                            <span class="font-bold text-darkgreen">4 Jam Pelajaran (JP) / Minggu</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Jumlah Siswa:</span>
-                            <span class="font-bold text-darkgreen">32 Siswa (17 L / 15 P)</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Wali Kelas:</span>
-                            <span class="font-semibold text-darkgreen">Amirul Hadi, S.Pd.I.</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pt-4 border-t border-border-soft flex items-center justify-between gap-3">
-                    <a href="{{ route('guru.absensi') }}?kelas=VII-B" class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors inline-flex items-center gap-2">
-                        <x-icon name="clipboard-document-check" class="w-4 h-4" />
-                        <span>Isi Absensi Hari Ini</span>
-                    </a>
-                    <span class="text-xs text-muted-text font-medium">Jadwal: Senin &amp; Selasa</span>
-                </div>
-            </div>
-
-            <!-- Rombel 3: VIII-A -->
-            <div class="bg-white rounded-3xl border border-border-soft shadow-xs p-6 flex flex-col justify-between hover:border-forest/40 transition-colors">
-                <div>
-                    <div class="flex items-center justify-between pb-4 border-b border-border-soft">
-                        <div class="flex items-center gap-3">
-                            <span class="w-12 h-12 rounded-2xl bg-forest/10 text-forest flex items-center justify-center font-black text-base shrink-0">
-                                8A
-                            </span>
-                            <div>
-                                <h2 class="text-lg font-black text-darkgreen">Kelas VIII-A</h2>
-                                <p class="text-xs text-muted-text">Tingkat VIII &bull; Kurikulum Merdeka</p>
-                            </div>
-                        </div>
-                        <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
-                            Aktif
-                        </span>
-                    </div>
-
-                    <div class="py-4 space-y-2.5 text-xs">
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Mata Pelajaran:</span>
-                            <span class="font-bold text-darkgreen">Ilmu Pengetahuan Alam (IPA)</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Beban Mengajar:</span>
-                            <span class="font-bold text-darkgreen">4 Jam Pelajaran (JP) / Minggu</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Jumlah Siswa:</span>
-                            <span class="font-bold text-darkgreen">34 Siswa (18 L / 16 P)</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Wali Kelas:</span>
-                            <span class="font-semibold text-darkgreen">Faridah Hanum, S.Pd.</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pt-4 border-t border-border-soft flex items-center justify-between gap-3">
-                    <a href="{{ route('guru.absensi') }}?kelas=VIII-A" class="px-4 py-2 rounded-xl bg-forest hover:bg-forest/90 text-white text-xs font-bold transition-colors inline-flex items-center gap-2">
-                        <x-icon name="clipboard-document-check" class="w-4 h-4" />
-                        <span>Input Absensi</span>
-                    </a>
-                    <span class="text-xs text-muted-text font-medium">Jadwal: Senin &amp; Rabu</span>
-                </div>
-            </div>
-
-            <!-- Rombel 4: VIII-B (Perwalian Sendiri) -->
-            <div class="bg-white rounded-3xl border-2 border-forest/40 shadow-xs p-6 flex flex-col justify-between relative overflow-hidden">
-                <div class="absolute top-0 right-0 px-3 py-1 bg-forest text-white text-[10px] font-bold rounded-bl-xl uppercase tracking-wider">
-                    Kelas Perwalian Anda
-                </div>
-
-                <div>
-                    <div class="flex items-center justify-between pb-4 border-b border-border-soft">
-                        <div class="flex items-center gap-3">
-                            <span class="w-12 h-12 rounded-2xl bg-forest text-white flex items-center justify-center font-black text-base shrink-0 shadow-xs">
-                                8B
-                            </span>
-                            <div>
-                                <h2 class="text-lg font-black text-darkgreen">Kelas VIII-B</h2>
-                                <p class="text-xs text-muted-text">Tingkat VIII &bull; Kurikulum Merdeka</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="py-4 space-y-2.5 text-xs">
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Mata Pelajaran:</span>
-                            <span class="font-bold text-darkgreen">Ilmu Pengetahuan Alam (IPA)</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Beban Mengajar:</span>
-                            <span class="font-bold text-darkgreen">4 Jam Pelajaran (JP) / Minggu</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Jumlah Siswa:</span>
-                            <span class="font-bold text-darkgreen">32 Siswa (18 L / 14 P)</span>
-                        </div>
-                        <div class="flex items-center justify-between">
-                            <span class="text-muted-text">Wali Kelas:</span>
-                            <span class="font-bold text-forest">Budi Santoso, S.Pd. (Anda)</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="pt-4 border-t border-border-soft flex items-center justify-between gap-3">
-                    <div class="flex items-center gap-2">
-                        <a href="{{ route('guru.absensi') }}?kelas=VIII-B" class="px-4 py-2 rounded-xl bg-forest hover:bg-forest/90 text-white text-xs font-bold transition-colors inline-flex items-center gap-2">
-                            <x-icon name="clipboard-document-check" class="w-4 h-4" />
-                            <span>Input Absensi</span>
-                        </a>
-                        <a href="{{ route('guru.perwalian.siswa') }}" class="px-3 py-2 rounded-xl bg-soft hover:bg-border-soft/60 text-darkgreen text-xs font-semibold transition-colors">
-                            Data Siswa
-                        </a>
-                    </div>
-                    <span class="text-xs text-muted-text font-medium">Jadwal: Senin &amp; Rabu</span>
-                </div>
-            </div>
-
-        </div>
+        @endif
 
     </div>
 </x-layouts.guru>

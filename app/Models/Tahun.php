@@ -108,4 +108,27 @@ class Tahun extends Model
         $tasm = self::getTasmAktif();
         return substr($tasm, 0, 4);
     }
+
+    /**
+     * Helper static untuk menghitung rentang tanggal (start & end) semester aktif.
+     */
+    public static function getRentangTanggalAktif(): array
+    {
+        $tasm = self::getTasmAktif();
+        $tahunAwal = (int) substr($tasm, 0, 4);
+        $semester = substr($tasm, 4, 1);
+
+        if ($semester === '2') {
+            $tahunAkhir = $tahunAwal + 1;
+            return [
+                'start' => "{$tahunAkhir}-01-01",
+                'end'   => "{$tahunAkhir}-06-30",
+            ];
+        }
+
+        return [
+            'start' => "{$tahunAwal}-07-01",
+            'end'   => "{$tahunAwal}-12-31",
+        ];
+    }
 }

@@ -8,7 +8,21 @@
     :isWaliKelas="$isWaliKelas"
     :kelasPerwalian="$kelasPerwalian"
 >
-    <div class="space-y-6" x-data="{ modalBukaSesi: false }">
+    <div class="space-y-6" x-data="{
+        modalBukaSesi: false,
+        modalEditPertemuan: false,
+        editPertemuanAction: '',
+        editPertemuanTanggal: '',
+        editPertemuanCatatan: '',
+        editPertemuanLabel: '',
+        openEditPertemuan(action, tanggal, catatan, label) {
+            this.editPertemuanAction = action;
+            this.editPertemuanTanggal = tanggal;
+            this.editPertemuanCatatan = catatan;
+            this.editPertemuanLabel = label;
+            this.modalEditPertemuan = true;
+        }
+    }">
 
         <!-- Header Card -->
         <div class="p-6 rounded-3xl bg-white border border-border-soft shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -28,29 +42,26 @@
             </div>
 
             @if($selectedJadwal)
-                <button 
-                    type="button" 
-                    @click="modalBukaSesi = true"
-                    class="px-4 py-2.5 rounded-xl bg-forest hover:bg-forest/90 text-white text-xs sm:text-sm font-bold shadow-xs flex items-center gap-2 transition-colors shrink-0">
-                    <x-icon name="plus" class="w-4 h-4" />
-                    <span>Buka Sesi Pertemuan Baru</span>
-                </button>
+                <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                    @if($daftarPertemuan->isNotEmpty())
+                        <a
+                            href="{{ route('guru.absensi.export-excel', ['jadwal_id' => $selectedJadwalId]) }}"
+                            class="px-4 py-2.5 rounded-xl border border-emerald-600/30 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs sm:text-sm font-bold shadow-xs flex items-center gap-2 transition-colors"
+                        >
+                            <x-icon name="document-arrow-down" class="w-4 h-4 text-emerald-700" />
+                            <span>Export Excel</span>
+                        </a>
+                    @endif
+                    <button 
+                        type="button" 
+                        @click="modalBukaSesi = true"
+                        class="px-4 py-2.5 rounded-xl bg-forest hover:bg-forest/90 text-white text-xs sm:text-sm font-bold shadow-xs flex items-center gap-2 transition-colors">
+                        <x-icon name="plus" class="w-4 h-4" />
+                        <span>Buka Sesi Pertemuan Baru</span>
+                    </button>
+                </div>
             @endif
         </div>
-
-        @if(session('success'))
-            <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm flex items-center gap-2.5">
-                <x-icon name="check-circle" class="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>{{ session('success') }}</span>
-            </div>
-        @endif
-
-        @if(session('error'))
-            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center gap-2.5">
-                <x-icon name="exclamation-circle" class="w-5 h-5 text-rose-600 shrink-0" />
-                <span>{{ session('error') }}</span>
-            </div>
-        @endif
 
         @if($errors->any())
             <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm">
@@ -70,9 +81,14 @@
                     <label class="block text-[11px] font-bold uppercase tracking-wider text-muted-text mb-1">Pilih Jadwal Mengajar</label>
                     <select name="jadwal_id" onchange="this.form.submit()" class="px-3.5 py-2 rounded-xl border border-border-soft bg-white text-xs sm:text-sm text-darkgreen font-medium focus:ring-2 focus:ring-mint focus:outline-hidden">
                         @forelse($jadwalList as $jdw)
-                            @php $gm = $jdw->guruMapel; @endphp
+                            @php
+                                $gm = $jdw->guruMapel;
+                                $jamMulai = substr($jdw->jam_mulai_blok ?? $jdw->jam_mulai, 0, 5);
+                                $jamSelesai = substr($jdw->jam_selesai_blok ?? $jdw->jam_selesai, 0, 5);
+                                $jpLabel = ($jdw->jumlah_jp ?? 1) > 1 ? " &bull; {$jdw->jumlah_jp} JP" : '';
+                            @endphp
                             <option value="{{ $jdw->id }}" {{ $selectedJadwalId == $jdw->id ? 'selected' : '' }}>
-                                Kelas {{ $gm->kelas->nama ?? '-' }} &bull; {{ $gm->mapel->nama ?? '-' }} ({{ $jdw->hari }}, {{ substr($jdw->jam_mulai, 0, 5) }}-{{ substr($jdw->jam_selesai, 0, 5) }})
+                                Kelas {{ $gm->kelas->nama ?? '-' }} &bull; {{ $gm->mapel->nama ?? '-' }} ({{ $jdw->hari }}, {{ $jamMulai }}-{{ $jamSelesai }}{!! $jpLabel !!})
                             </option>
                         @empty
                             <option value="">Belum ada jadwal mengajar aktif</option>
@@ -125,25 +141,53 @@
                                     $isCurrent = $selectedPertemuan && $selectedPertemuan->id == $pt->id;
                                     $countAbsensi = $pt->absensiSiswa->count();
                                 @endphp
-                                <a href="{{ route('guru.absensi', ['jadwal_id' => $selectedJadwal->id, 'pertemuan_id' => $pt->id]) }}" 
-                                   class="block p-3.5 rounded-2xl border transition-all {{ $isCurrent ? 'border-forest bg-forest/5 shadow-xs' : 'border-border-soft hover:bg-soft/50' }}">
-                                    <div class="flex items-center justify-between">
-                                        <span class="text-xs font-bold text-darkgreen">Pertemuan Ke-{{ $pt->sesi_ke }}</span>
-                                        <span class="text-[11px] font-mono text-muted-text">{{ \Carbon\Carbon::parse($pt->tanggal)->format('d M Y') }}</span>
-                                    </div>
-                                    <div class="flex items-center justify-between mt-2 text-[11px]">
-                                        <span class="text-muted-text truncate max-w-[150px]">{{ $pt->catatan ?: 'Pertemuan rutin' }}</span>
-                                        @if($countAbsensi > 0)
-                                            <span class="px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
-                                                Terisi ({{ $countAbsensi }})
-                                            </span>
+                                <div class="p-3.5 rounded-2xl border transition-all {{ $isCurrent ? 'border-forest bg-forest/5 shadow-xs' : 'border-border-soft hover:bg-soft/50' }}">
+                                    <a href="{{ route('guru.absensi', ['jadwal_id' => $selectedJadwal->id, 'pertemuan_id' => $pt->id]) }}" class="block">
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-xs font-bold text-darkgreen">Pertemuan Ke-{{ $pt->sesi_ke }}</span>
+                                            <span class="text-[11px] font-mono text-muted-text">{{ \Carbon\Carbon::parse($pt->tanggal)->format('d M Y') }}</span>
+                                        </div>
+                                        <div class="flex items-center justify-between mt-2 text-[11px]">
+                                            <span class="text-muted-text truncate max-w-[150px]">{{ $pt->catatan ?: 'Pertemuan rutin' }}</span>
+                                            @if($countAbsensi > 0)
+                                                <span class="px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
+                                                    Terisi ({{ $countAbsensi }})
+                                                </span>
+                                            @else
+                                                <span class="px-2 py-0.5 rounded-full font-semibold bg-rose-100 text-rose-700">
+                                                    Belum Diabsen
+                                                </span>
+                                            @endif
+                                        </div>
+                                    </a>
+                                    <div class="flex items-center justify-end gap-1.5 mt-2.5 pt-2 border-t border-border-soft/60">
+                                        <button
+                                            type="button"
+                                            @click="openEditPertemuan(
+                                                '{{ route('guru.absensi.pertemuan.update', $pt->id) }}',
+                                                '{{ \Carbon\Carbon::parse($pt->tanggal)->format('Y-m-d') }}',
+                                                @js($pt->catatan ?? ''),
+                                                'Pertemuan Ke-{{ $pt->sesi_ke }}'
+                                            )"
+                                            class="px-2.5 py-1 rounded-lg border border-border-soft bg-white hover:bg-soft text-[11px] font-semibold text-darkgreen transition-colors cursor-pointer"
+                                        >
+                                            Edit
+                                        </button>
+                                        @if($countAbsensi === 0)
+                                            <form method="POST" action="{{ route('guru.absensi.pertemuan.destroy', $pt->id) }}" onsubmit="return confirm('Hapus Pertemuan Ke-{{ $pt->sesi_ke }}?');">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 transition-colors cursor-pointer">
+                                                    Hapus
+                                                </button>
+                                            </form>
                                         @else
-                                            <span class="px-2 py-0.5 rounded-full font-semibold bg-rose-100 text-rose-700">
-                                                Belum Diabsen
-                                            </span>
+                                            <button type="button" disabled title="Pertemuan yang sudah memiliki data absensi tidak dapat dihapus" class="px-2.5 py-1 rounded-lg border border-border-soft bg-soft/60 text-[11px] font-semibold text-muted-text/60 cursor-not-allowed">
+                                                Hapus
+                                            </button>
                                         @endif
                                     </div>
-                                </a>
+                                </div>
                             @empty
                                 <div class="py-6 text-center text-xs text-muted-text italic">
                                     Belum ada sesi pertemuan yang dibuka. Klik tombol "Buka Sesi Pertemuan Baru" di atas.
@@ -201,7 +245,7 @@
                                             @forelse($siswaRombel as $idx => $s)
                                                 @php
                                                     $existing = $absensiMap[$s->id] ?? null;
-                                                    $statusCurrent = old("absensi.{$s->id}.status", $existing?->status ?? 'H');
+                                                    $statusCurrent = old("absensi.{$s->id}.status", $existing?->status);
                                                     $ketCurrent = old("absensi.{$s->id}.keterangan", $existing?->keterangan ?? '');
                                                 @endphp
                                                 <tr class="hover:bg-soft/30 transition-colors">
@@ -215,7 +259,7 @@
                                                     <td class="py-3 px-4">
                                                         <div class="flex items-center justify-center gap-1.5">
                                                             <label class="cursor-pointer">
-                                                                <input type="radio" name="absensi[{{ $s->id }}][status]" value="H" {{ $statusCurrent === 'H' ? 'checked' : '' }} class="sr-only peer status-radio-H">
+                                                                <input type="radio" name="absensi[{{ $s->id }}][status]" value="H" {{ $statusCurrent === 'H' ? 'checked' : '' }} required class="sr-only peer status-radio-H">
                                                                 <span class="px-2.5 py-1 rounded-lg border border-border-soft text-xs font-bold text-muted-text peer-checked:bg-emerald-600 peer-checked:text-white peer-checked:border-emerald-600 transition-all inline-block">
                                                                     H
                                                                 </span>
@@ -297,16 +341,26 @@
 
                 <form method="POST" action="{{ route('guru.absensi.buka-sesi') }}" class="space-y-4">
                     @csrf
-                    <input type="hidden" name="jadwal_id" value="{{ $selectedJadwalId }}">
 
                     <div>
-                        <label class="block text-xs font-bold text-darkgreen mb-1">Mata Pelajaran & Kelas</label>
-                        <input type="text" readonly disabled value="{{ $selectedJadwal ? ($selectedJadwal->guruMapel->mapel->nama ?? '-') . ' (Kelas ' . ($selectedJadwal->guruMapel->kelas->nama ?? '-') . ')' : '-' }}" class="w-full px-3 py-2 rounded-xl border border-border-soft bg-soft text-xs text-darkgreen font-semibold">
+                        <label class="block text-xs font-bold text-darkgreen mb-1">Mata Pelajaran & Kelas <span class="text-rose-500">*</span></label>
+                        <select name="jadwal_id" required class="w-full px-3 py-2 rounded-xl border border-border-soft bg-white text-xs text-darkgreen font-semibold focus:ring-2 focus:ring-mint focus:outline-hidden">
+                            @foreach($jadwalList as $j)
+                                @php
+                                    $jamMulai = substr($j->jam_mulai_blok ?? $j->jam_mulai, 0, 5);
+                                    $jamSelesai = substr($j->jam_selesai_blok ?? $j->jam_selesai, 0, 5);
+                                    $jpLabel = ($j->jumlah_jp ?? 1) > 1 ? ", {$j->jumlah_jp} JP" : '';
+                                @endphp
+                                <option value="{{ $j->id }}" {{ old('jadwal_id', $selectedJadwalId) == $j->id ? 'selected' : '' }}>
+                                    {{ $j->guruMapel->mapel->nama ?? '-' }} &mdash; Kelas {{ $j->guruMapel->kelas->nama ?? '-' }} ({{ $j->hari }}, {{ $jamMulai }}–{{ $jamSelesai }}{{ $jpLabel }})
+                                </option>
+                            @endforeach
+                        </select>
                     </div>
 
                     <div>
                         <label class="block text-xs font-bold text-darkgreen mb-1">Tanggal Pertemuan <span class="text-rose-500">*</span></label>
-                        <input type="date" name="tanggal" required value="{{ date('Y-m-d') }}" class="w-full px-3 py-2 rounded-xl border border-border-soft text-xs font-medium focus:ring-2 focus:ring-mint focus:outline-hidden">
+                        <input type="date" name="tanggal" required value="{{ old('tanggal', now()->toDateString()) }}" min="{{ $rentangTanggal['start'] }}" max="{{ $rentangTanggal['end'] }}" class="w-full px-3 py-2 rounded-xl border border-border-soft text-xs font-medium focus:ring-2 focus:ring-mint focus:outline-hidden">
                     </div>
 
                     <div>
@@ -320,6 +374,52 @@
                         </button>
                         <button type="submit" class="px-5 py-2 rounded-xl bg-forest hover:bg-forest/90 text-white font-bold text-xs shadow-xs transition-colors">
                             Buka Sesi
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal Edit Pertemuan -->
+        <div
+            x-show="modalEditPertemuan"
+            x-cloak
+            style="display: none;"
+            class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+            <div
+                @click.away="modalEditPertemuan = false"
+                class="bg-white rounded-3xl max-w-md w-full p-6 shadow-xl border border-border-soft space-y-4">
+
+                <div class="flex items-center justify-between pb-3 border-b border-border-soft">
+                    <div>
+                        <h3 class="text-base font-bold text-darkgreen">Edit <span x-text="editPertemuanLabel"></span></h3>
+                        <p class="text-xs text-muted-text">Perbarui tanggal atau topik catatan pertemuan</p>
+                    </div>
+                    <button type="button" @click="modalEditPertemuan = false" class="text-muted-text hover:text-darkgreen">
+                        <x-icon name="x-mark" class="w-5 h-5" />
+                    </button>
+                </div>
+
+                <form method="POST" :action="editPertemuanAction" class="space-y-4">
+                    @csrf
+                    @method('PUT')
+
+                    <div>
+                        <label class="block text-xs font-bold text-darkgreen mb-1">Tanggal Pertemuan <span class="text-rose-500">*</span></label>
+                        <input type="date" name="tanggal" required x-model="editPertemuanTanggal" min="{{ $rentangTanggal['start'] }}" max="{{ $rentangTanggal['end'] }}" class="w-full px-3 py-2 rounded-xl border border-border-soft text-xs font-medium focus:ring-2 focus:ring-mint focus:outline-hidden">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-darkgreen mb-1">Topik / Catatan Pertemuan</label>
+                        <textarea name="catatan" rows="2" x-model="editPertemuanCatatan" placeholder="Contoh: Bab 3 Aljabar Linear / Ulangan Harian" class="w-full px-3 py-2 rounded-xl border border-border-soft text-xs focus:ring-2 focus:ring-mint focus:outline-hidden"></textarea>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-border-soft">
+                        <button type="button" @click="modalEditPertemuan = false" class="px-4 py-2 rounded-xl border border-border-soft text-xs font-semibold text-muted-text hover:bg-soft transition-colors">
+                            Batal
+                        </button>
+                        <button type="submit" class="px-5 py-2 rounded-xl bg-forest hover:bg-forest/90 text-white font-bold text-xs shadow-xs transition-colors">
+                            Simpan Perubahan
                         </button>
                     </div>
                 </form>

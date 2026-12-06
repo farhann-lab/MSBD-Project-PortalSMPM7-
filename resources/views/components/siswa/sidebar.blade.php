@@ -86,7 +86,7 @@
             </div>
             <div class="min-w-0 flex-1">
                 <p class="text-xs font-bold text-white truncate">
-                    Ahmad Rizky Pratama
+                    {{ auth()->user()->username ?? 'Siswa' }}
                 </p>
                 <div class="flex items-center gap-1.5 mt-0.5">
                     <span class="text-[10px] font-mono text-emerald-300 font-semibold">NIS: {{ auth()->user()->username ?? '3901' }}</span>

@@ -80,7 +80,7 @@
                 >
                     <div class="text-left hidden sm:block">
                         <span class="text-xs font-black text-darkgreen leading-tight block truncate max-w-[130px] group-hover:text-forest transition-colors">
-                            Ahmad Rizky P.
+                            {{ auth()->user()->username ?? 'Siswa' }}
                         </span>
                         <span class="text-[10px] text-forest font-bold uppercase tracking-wider leading-none mt-0.5 block">
                             NIS: {{ auth()->user()->username ?? '3901' }}
@@ -100,7 +100,7 @@
                     class="hidden absolute right-0 mt-2.5 w-64 bg-white rounded-2xl shadow-xl border border-border-soft p-2 z-50 animate-in fade-in zoom-in-95 duration-150"
                 >
                     <div class="px-3 py-2.5 border-b border-border-soft mb-1">
-                        <p class="text-xs font-bold text-darkgreen">Ahmad Rizky Pratama</p>
+                        <p class="text-xs font-bold text-darkgreen">{{ auth()->user()->username ?? 'Siswa' }}</p>
                         <p class="text-[11px] text-muted-text mt-0.5">NIS: {{ auth()->user()->username ?? '3901' }} &bull; Kelas {{ $kelasSiswa }}</p>
                     </div>
 

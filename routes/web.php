@@ -525,6 +525,7 @@ Route::middleware(['auth'])->group(function () {
 
         Route::middleware(['role:guru', 'db.role'])->group(function () {
         Route::prefix('guru')->name('guru.')->group(function () {
+            Route::get('/rkm-sso', \App\Http\Controllers\Guru\GuruRkmSsoController::class)->name('rkm.sso');
             // Akademik & Pembelajaran
 
             Route::get('/jadwal', [GuruJadwalController::class, 'index'])->name('jadwal');

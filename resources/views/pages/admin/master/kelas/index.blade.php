@@ -27,7 +27,7 @@
             <div>
                 <h2 class="text-xl font-bold text-darkgreen tracking-tight">Manajemen Kelas, Penempatan & Wali Kelas</h2>
                 <p class="text-xs sm:text-sm text-muted-text mt-1">
-                    Atur rombongan belajar (m_kelas), penempatan siswa (t_kelas_siswa), dan penetapan wali kelas (t_walikelas).
+                    Atur rombongan belajar, penempatan siswa, dan penetapan wali kelas.
                 </p>
             </div>
             <div class="flex items-center gap-2.5 shrink-0">

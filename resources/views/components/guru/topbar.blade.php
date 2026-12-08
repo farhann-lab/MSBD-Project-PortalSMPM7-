@@ -70,7 +70,6 @@
                     <div class="flex flex-col text-left leading-tight">
                         <span class="text-[10px] font-bold uppercase tracking-wider text-forest">Penugasan</span>
                         <div class="flex items-center gap-1.5 mt-0.5">
-                            <span class="w-1.5 h-1.5 rounded-full bg-forest"></span>
                             <span class="text-xs font-bold text-darkgreen">Wali Kelas {{ $kelasPerwalian }}</span>
                         </div>
                     </div>

@@ -8,10 +8,6 @@
     <div class="mb-8 rounded-3xl bg-linear-to-r from-darkgreen to-forest p-6 sm:p-8 text-white relative overflow-hidden shadow-sm">
         <div class="absolute -right-12 -bottom-12 w-64 h-64 rounded-full bg-white/5 pointer-events-none"></div>
         <div class="relative z-10 max-w-3xl">
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-emerald-200 text-xs font-semibold uppercase tracking-wider mb-3 border border-white/15">
-                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                <span>Tahun Ajaran {{ $taAktif }} &bull; Semester {{ $tasmAktif }}</span>
-            </div>
             <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight mb-2">
                 Selamat Datang, {{ $guru->nama ?? auth()->user()->username }}! 👋
             </h1>
@@ -210,7 +206,6 @@
                     <div class="absolute top-0 right-0 w-24 h-24 bg-forest/5 rounded-bl-full pointer-events-none"></div>
                     <div class="flex items-center justify-between pb-3 border-b border-border-soft">
                         <div class="flex items-center gap-2">
-                            <span class="w-2.5 h-2.5 rounded-full bg-forest"></span>
                             <h2 class="text-sm font-bold text-darkgreen">Perwalian Kelas {{ $perwalianData['kelas_nama'] }}</h2>
                         </div>
                         <span class="px-2 py-0.5 rounded-full bg-forest/10 text-forest text-[11px] font-bold">Wali Aktif</span>

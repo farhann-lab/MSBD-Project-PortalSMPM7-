@@ -27,7 +27,7 @@
             <div>
                 <h2 class="text-xl font-bold text-darkgreen tracking-tight">Kurikulum & Mata Pelajaran</h2>
                 <p class="text-xs sm:text-sm text-muted-text mt-1">
-                    Kelola data referensi mata pelajaran (m_mapel) sesuai kelompok kurikulum nasional dan muatan lokal.
+                    Kelola data referensi mata pelajaran sesuai kelompok kurikulum nasional dan muatan lokal.
                 </p>
             </div>
             <div class="flex items-center gap-2.5 shrink-0">

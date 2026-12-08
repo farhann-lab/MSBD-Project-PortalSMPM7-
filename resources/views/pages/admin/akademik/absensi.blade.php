@@ -23,17 +23,6 @@
             </div>
         </div>
 
-        <!-- Notification Banner Policy (PAS-5) -->
-        <div class="p-4 rounded-2xl bg-sky-50 border border-sky-200 text-sky-900 text-xs flex items-start gap-3">
-            <x-icon name="information-circle" class="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
-            <div>
-                <span class="font-bold block text-sm">Ketentuan Akses Admin (PRD PAS-5)</span>
-                <p class="text-sky-800 mt-0.5 leading-relaxed">
-                    Admin hanya berhak membaca dan memantau rekaman absensi siswa. Pengisian, koreksi data, atau tindak lanjut sesi yang belum diabsen sepenuhnya dilakukan oleh guru pengampu terkait demi menjaga integritas data dan log audit.
-                </p>
-            </div>
-        </div>
-
         <!-- Attendance Summary Metrics (PAS-4) -->
         <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
             <div class="p-5 rounded-2xl bg-white border border-border-soft shadow-xs col-span-2 lg:col-span-1">
@@ -149,7 +138,6 @@
         <div class="bg-white rounded-3xl border border-rose-200/80 shadow-xs overflow-hidden">
             <div class="bg-rose-50/70 px-6 py-4 border-b border-rose-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5">
-                    <span class="w-2.5 h-2.5 rounded-full bg-rose-600 animate-pulse"></span>
                     <h3 class="font-bold text-rose-950 text-sm sm:text-base">
                         Peringatan: Pertemuan Belum Terabsen ({{ $pertemuanTanpaAbsensi->total() }} Sesi)
                     </h3>
@@ -224,7 +212,6 @@
         <div class="bg-white rounded-3xl border border-border-soft shadow-xs overflow-hidden">
             <div class="bg-soft/75 px-6 py-4 border-b border-border-soft flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div class="flex items-center gap-2.5">
-                    <span class="w-2.5 h-2.5 rounded-full bg-forest"></span>
                     <h3 class="font-bold text-darkgreen text-sm sm:text-base">
                         Rekapitulasi Presensi per Pertemuan ({{ $riwayatPertemuan->total() }} Sesi Terjadwal)
                     </h3>

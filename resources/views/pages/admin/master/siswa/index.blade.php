@@ -14,7 +14,7 @@
         <!-- Header Action Card -->
         <div class="p-6 rounded-3xl bg-white border border-border-soft shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
-                <h2 class="text-xl font-bold text-darkgreen tracking-tight">Manajemen Data Siswa (~30 Kolom Berkelompok)</h2>
+                <h2 class="text-xl font-bold text-darkgreen tracking-tight">Manajemen Data Siswa</h2>
                 <p class="text-xs sm:text-sm text-muted-text mt-1">
                     Kelola data identitas siswa, sekolah asal, wali murid, dan penempatan rombongan belajar kelas aktif.
                 </p>

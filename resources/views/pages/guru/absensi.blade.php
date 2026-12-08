@@ -29,7 +29,7 @@
             <div>
                 <div class="flex items-center gap-2 mb-1">
                     <span class="px-2.5 py-0.5 rounded-full bg-forest/10 text-forest text-xs font-bold uppercase tracking-wider">
-                        Presensi Pembelajaran (ABS-1 s.d. ABS-8)
+                        Presensi Pembelajaran
                     </span>
                     <span class="text-xs text-muted-text">&bull; Semester {{ $tasmAktif }}</span>
                 </div>

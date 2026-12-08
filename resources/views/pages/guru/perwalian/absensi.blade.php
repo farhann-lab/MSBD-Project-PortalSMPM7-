@@ -16,6 +16,15 @@
 
         <form action="{{ route('guru.perwalian.absensi') }}" method="GET" class="flex flex-wrap items-end gap-3 rounded-xl border border-border-soft bg-white p-4">
             @include('pages.guru.perwalian.periode')
+            <div class="flex flex-col gap-1">
+                <label for="filter-mapel" class="text-xs font-semibold text-muted-text">Mata Pelajaran</label>
+                <select id="filter-mapel" name="mapel_id" class="min-h-10 rounded-xl border border-border-soft bg-white px-3 py-2 text-sm text-darkgreen focus:outline-hidden focus:ring-2 focus:ring-mint">
+                    <option value="">Semua Mata Pelajaran</option>
+                    @foreach ($mapelList as $m)
+                        <option value="{{ $m->id }}" {{ $mapelId == $m->id ? 'selected' : '' }}>{{ $m->nama }}</option>
+                    @endforeach
+                </select>
+            </div>
             @include('pages.guru.perwalian.rentang')
             <x-button type="submit">Terapkan Filter</x-button>
         </form>
@@ -41,7 +50,10 @@
         @endif
 
         <section class="overflow-hidden rounded-2xl border border-border-soft bg-white">
-            <h2 class="border-b border-border-soft p-4 font-bold text-darkgreen">Rekap Presensi {{ $kelas->nama }}</h2>
+            @php($selectedMapel = $mapelId ? $mapelList->firstWhere('id', $mapelId) : null)
+            <h2 class="border-b border-border-soft p-4 font-bold text-darkgreen">
+                Rekap Presensi {{ $kelas->nama }}{{ $selectedMapel ? ' · ' . $selectedMapel->nama : '' }}
+            </h2>
             @if ($siswa->isEmpty())
                 <p class="p-4 text-sm text-muted-text">Belum ada siswa pada rombel perwalian ini.</p>
             @else

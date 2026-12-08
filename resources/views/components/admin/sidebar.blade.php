@@ -285,8 +285,7 @@
                     <p class="text-xs font-semibold text-white truncate">
                         {{ auth()->user()->username ?? 'Admin Utama' }}
                     </p>
-                    <span class="inline-flex items-center gap-1 text-[10px] text-emerald-400 font-medium">
-                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span class="inline-flex items-center gap-1 text-[10px] text-emerald-500 font-medium">
                         Admin Aktif
                     </span>
                 </div>

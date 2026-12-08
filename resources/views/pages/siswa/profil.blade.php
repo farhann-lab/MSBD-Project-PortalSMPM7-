@@ -75,7 +75,7 @@
                 <div class="bg-white rounded-3xl border border-border-soft p-6 shadow-xs">
                     <h2 class="text-base font-bold text-darkgreen mb-4 pb-3 border-b border-border-soft flex items-center gap-2">
                         <x-icon name="user" class="w-4 h-4 text-forest" />
-                        <span>Biodata &amp; Informasi Akademik (m_siswa)</span>
+                        <span>Biodata &amp; Informasi Akademik</span>
                     </h2>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -116,18 +116,6 @@
                         </div>
                     </div>
                 </div>
-
-                <!-- Banner Perlindungan Data Pribadi (DIR-8) -->
-                <div class="p-4 rounded-2xl bg-sky-50 border border-sky-200 text-sky-900 text-xs flex items-start gap-3">
-                    <x-icon name="shield-check" class="w-5 h-5 text-sky-700 shrink-0 mt-0.5" />
-                    <div>
-                        <span class="font-bold block text-sm">Perlindungan Data Pribadi Siswa (DIR-8)</span>
-                        <p class="text-sky-800 mt-0.5 leading-relaxed">
-                            Sesuai kebijakan privasi sistem, data pribadi sensitif seperti NIK, nomor Kartu Keluarga, alamat domisili lengkap, tanggal lahir, dan informasi orang tua/wali dilindungi secara ketat dan tidak diekspos ke publik maupun siswa lainnya.
-                        </p>
-                    </div>
-                </div>
-
             </div>
 
             <!-- Right 1 Col: Keamanan & Ganti Password Mandiri (AUT-6) -->

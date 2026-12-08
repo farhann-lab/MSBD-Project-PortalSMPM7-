@@ -85,7 +85,7 @@
                 'id' => 'rkm-app',
                 'label' => 'Aplikasi RKM Nilai',
                 'icon' => 'arrow-top-right-on-square',
-                'route' => 'http://localhost:8080/rkm',
+                'route' => route('guru.rkm.sso'),
                 'isExternal' => true,
                 'badge' => 'RKM v2',
             ],

@@ -7,10 +7,6 @@
     <div class="mb-8 rounded-3xl bg-linear-to-r from-darkgreen to-forest p-6 sm:p-8 text-white relative overflow-hidden shadow-sm">
         <div class="absolute -right-12 -bottom-12 w-64 h-64 rounded-full bg-white/5 pointer-events-none"></div>
         <div class="relative z-10 max-w-3xl">   
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-emerald-200 text-xs font-semibold uppercase tracking-wider mb-3 border border-white/15">
-                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-                <span>Tahun Ajaran {{ $taAktif }} &bull; Semester {{ $tasmAktif }}</span>
-            </div>
             <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight mb-2">
                 Assalamu'alaikum, {{ $siswa->nama ?? auth()->user()->username }}! 
             </h1>

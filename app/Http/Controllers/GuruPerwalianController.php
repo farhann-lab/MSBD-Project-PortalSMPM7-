@@ -40,13 +40,25 @@ class GuruPerwalianController extends Controller
     {
         $konteks = $this->konteks($request);
         $rentang = $this->rentang($request);
+        $mapelId = $request->validate(['mapel_id' => ['nullable', 'integer']])['mapel_id'] ?? null;
+        $mapelId = $mapelId ? (int) $mapelId : null;
+
+        $mapelList = DB::table('t_guru_mapel as gm')
+            ->join('m_mapel as m', 'm.id', '=', 'gm.id_mapel')
+            ->where('gm.tasm', $konteks['tasm'])
+            ->where('gm.id_kelas', $konteks['kelas']->id)
+            ->select('m.id', 'm.nama')
+            ->distinct()
+            ->orderBy('m.nama')
+            ->get();
+
         $siswa = $this->anggota($konteks)->orderBy('nama')->get();
-        $pertemuan = $this->pertemuan($konteks, $rentang);
+        $pertemuan = $this->pertemuan($konteks, $rentang, $mapelId);
         $jumlahPertemuan = (clone $pertemuan)->count('p.id');
         $rekap = $this->rekap($pertemuan, $siswa->modelKeys());
         $peringatan = $siswa->filter(fn ($item) => ($rekap['perSiswa']->get($item->id)->alpa ?? 0) >= 3);
 
-        return view('pages.guru.perwalian.absensi', $konteks + compact('rentang', 'siswa', 'jumlahPertemuan', 'rekap', 'peringatan'));
+        return view('pages.guru.perwalian.absensi', $konteks + compact('rentang', 'mapelList', 'mapelId', 'siswa', 'jumlahPertemuan', 'rekap', 'peringatan'));
     }
 
     public function detail(Request $request, int $siswa): View
@@ -107,12 +119,13 @@ class GuruPerwalianController extends Controller
         ]);
     }
 
-    private function pertemuan(array $konteks, array $rentang = []): Builder
+    private function pertemuan(array $konteks, array $rentang = [], ?int $mapelId = null): Builder
     {
         return DB::table('siakad_pertemuan as p')
             ->join('siakad_jadwal as j', 'j.id', '=', 'p.jadwal_id')
             ->join('t_guru_mapel as gm', fn ($join) => $join->on('gm.id', '=', 'j.id_guru_mapel')->on('gm.tasm', '=', 'j.tasm'))
             ->where('j.tasm', $konteks['tasm'])->where('gm.id_kelas', $konteks['kelas']->id)
+            ->when($mapelId, fn ($query, $id) => $query->where('gm.id_mapel', $id))
             ->when($rentang['tanggal_mulai'] ?? null, fn ($query, $tanggal) => $query->where('p.tanggal', '>=', $tanggal))
             ->when($rentang['tanggal_akhir'] ?? null, fn ($query, $tanggal) => $query->where('p.tanggal', '<=', $tanggal));
     }

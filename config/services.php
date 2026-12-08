@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'rkm' => [
+        'sso_url' => env('RKM_SSO_URL'),
+        'sso_secret' => env('RKM_SSO_SECRET'),
+    ],
+
 ];

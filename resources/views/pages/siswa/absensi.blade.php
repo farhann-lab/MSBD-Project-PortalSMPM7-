@@ -14,7 +14,7 @@
             <div>
                 <div class="flex items-center gap-2 mb-1">
                     <span class="px-2.5 py-0.5 rounded-full bg-forest text-white text-xs font-bold uppercase tracking-wider">
-                        Rekapitulasi Kehadiran Pribadi (SSW-5, SSW-6)
+                        Rekapitulasi Kehadiran Pribadi
                     </span>
                     <span class="text-xs text-muted-text">&bull; Semester {{ $selectedTasm }}</span>
                 </div>

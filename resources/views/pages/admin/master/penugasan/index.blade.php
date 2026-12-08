@@ -27,7 +27,7 @@
             <div>
                 <h2 class="text-xl font-bold text-darkgreen tracking-tight">Penugasan Guru per Kelas & Semester</h2>
                 <p class="text-xs sm:text-sm text-muted-text mt-1">
-                    Atur pengampu mata pelajaran (t_guru_mapel) per rombel kelas untuk periode semester aktif.
+                    Atur pengampu mata pelajaran per rombel kelas untuk periode semester aktif.
                 </p>
             </div>
             <div class="flex items-center gap-2.5 shrink-0">
